@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::caption_audio::{CaptionAudio, Phase};
 use crate::chat::Chat;
+use crate::reader_view::timestamp;
 use crate::ui::{self, Palette, press};
 
 const RELOAD: &str = "M20 4v7h-7m7-1a8 8 0 1 0 .5 5";
@@ -62,10 +63,16 @@ pub struct Games {
     pub practice_busy: Signal<bool>,
     pub audio: CaptionAudio,
     before_audio: Rc<dyn Fn()>,
+    open_video: Rc<dyn Fn(String)>,
 }
 
 impl Games {
-    pub fn new(chat: Chat, watch: WatchPlayback, before_audio: impl Fn() + 'static) -> Self {
+    pub fn new(
+        chat: Chat,
+        watch: WatchPlayback,
+        open_video: impl Fn(String) + 'static,
+        before_audio: impl Fn() + 'static,
+    ) -> Self {
         let games = Self {
             audio: CaptionAudio::new(chat.core(), watch),
             chat,
@@ -75,6 +82,7 @@ impl Games {
             practice: signal(None),
             practice_busy: signal(false),
             before_audio: Rc::new(before_audio),
+            open_video: Rc::new(open_video),
         };
         let lifecycle_games = games.clone();
         effect(move || {
@@ -380,6 +388,14 @@ impl Games {
             }
         });
         let pending = Rc::new(RefCell::new(HashSet::new()));
+        let captions = self.caption_controls(
+            p,
+            &game,
+            target.clone(),
+            session.clone(),
+            error,
+            alive.clone(),
+        );
         effect({
             let controller = self.clone();
             let target = target.clone();
@@ -461,6 +477,7 @@ impl Games {
                 .child(when(failed, move || {
                     view().flex_1().justify_center().px(px(24.0)).child(help(p, || "This interface could not be loaded. Reopen the game to try again, or ask the assistant to create a replacement.".into()))
                 })))
+            .child(captions)
             .child(when(move || phase.get() != Phase::Idle, move || {
                 let stop = stop.clone();
                 view().h(px(44.0)).bg(move || p.raised()).flex_row().items_center().justify_center()
@@ -475,6 +492,86 @@ impl Games {
         } else {
             scaffold.h(px(400.0))
         }
+    }
+
+    fn caption_controls(
+        &self,
+        p: Palette,
+        game: &LearningGame,
+        target: Target,
+        session: String,
+        error: Signal<Option<String>>,
+        alive: Rc<Cell<bool>>,
+    ) -> View {
+        let sequence = Rc::new(Cell::new(0_u64));
+        let mut rows = view().px(px(12.0)).gap(px(8.0));
+        for cue in &game.cues {
+            let Some(id) = cue["id"].as_str() else {
+                continue;
+            };
+            let controller = self.clone();
+            let target = target.clone();
+            let id = id.to_owned();
+            let sequence = sequence.clone();
+            let session = session.clone();
+            let alive = alive.clone();
+            let mut actions = view().flex_row().items_center();
+            actions = actions.child(ui::text_button(p, "Listen", move || {
+                let controller = controller.clone();
+                let target = target.clone();
+                let alive = alive.clone();
+                let request = json!({"method":"audio", "cueId":id});
+                sequence.set(sequence.get() + 1);
+                let event = format!("{session}-caption-{}", sequence.get());
+                error.set(None);
+                spawn(async move {
+                    if let Err(reason) = controller.request(&target, request, event).await
+                        && alive.get()
+                    {
+                        error.set(Some(reason.to_string()));
+                    }
+                });
+            }));
+            if let Some(source) = &game.source {
+                let address = source.address(cue["start"].as_f64());
+                let controller = self.clone();
+                actions = actions.child(ui::text_button(p, "Open original", move || {
+                    controller.close();
+                    controller.set_practice_game(None);
+                    controller.chat.close();
+                    (controller.open_video)(address.clone());
+                }));
+            }
+            rows = rows.child(
+                view()
+                    .child(
+                        text(format!(
+                            "Original caption · {}",
+                            timestamp(cue["start"].as_f64().unwrap_or_default())
+                        ))
+                        .text_size(px(14.0))
+                        .text_color(move || p.muted()),
+                    )
+                    .child(actions),
+            );
+        }
+        if game.cues.is_empty() {
+            if target.chat.is_none() {
+                return view();
+            }
+            if let Some(source) = &game.source {
+                let address = source.address(None);
+                let controller = self.clone();
+                return view().child(ui::text_button(p, "Open original", move || {
+                    controller.close();
+                    controller.set_practice_game(None);
+                    controller.chat.close();
+                    (controller.open_video)(address.clone());
+                }));
+            }
+            return view();
+        }
+        view().child(scroll().max_h(px(160.0)).child(rows))
     }
 
     async fn request(
@@ -525,13 +622,15 @@ impl Games {
             game
         };
         if audio {
-            if self
-                .active
-                .with_untracked(|active| active.as_ref() == Some(target))
-                || target.chat.is_none()
-                    && self.practice.with_untracked(|game| {
-                        game.as_ref().is_some_and(|game| game.id == target.game)
-                    })
+            if self.chat.visible()
+                && lifecycle() == Lifecycle::Active
+                && (self
+                    .active
+                    .with_untracked(|active| active.as_ref() == Some(target))
+                    || target.chat.is_none()
+                        && self.practice.with_untracked(|game| {
+                            game.as_ref().is_some_and(|game| game.id == target.game)
+                        }))
             {
                 let mut command = target.command("audio");
                 command["cueId"] = request["cueId"].clone();

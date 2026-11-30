@@ -70,16 +70,29 @@ pub struct ChatView {
 }
 
 impl ChatView {
-    pub fn new(chat: Chat, palette: Palette, watch: WatchPlayback) -> Self {
+    pub fn new(
+        chat: Chat,
+        palette: Palette,
+        watch: WatchPlayback,
+        open_video: impl Fn(String) + 'static,
+    ) -> Self {
         let attachments = AttachmentsView::new(chat.core(), palette);
         let draft = signal(String::new());
         let layer = signal(Layer::Thread);
         let voice = ChatVoice::new(chat.core(), draft);
         let reading = ReadAloud::new(chat.core(), watch.clone());
-        let games = Games::new(chat.clone(), watch, {
-            let reading = reading.clone();
-            move || reading.stop()
-        });
+        let games = Games::new(
+            chat.clone(),
+            watch,
+            move |address| {
+                layer.set(Layer::Thread);
+                open_video(address);
+            },
+            {
+                let reading = reading.clone();
+                move || reading.stop()
+            },
+        );
         effect({
             let games = games.clone();
             let reading = reading.clone();

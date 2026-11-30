@@ -207,7 +207,10 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
         browser.clone(),
         chat.clone(),
     );
-    let chat_view = ChatView::new(chat.clone(), palette, watch.clone());
+    let chat_view = ChatView::new(chat.clone(), palette, watch.clone(), {
+        let browser = browser.clone();
+        move |address| browser.open(address)
+    });
     let has_watch_page = computed({
         let browser = browser.clone();
         let watch = watch.clone();

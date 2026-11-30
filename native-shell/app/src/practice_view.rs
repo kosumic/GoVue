@@ -28,6 +28,17 @@ pub struct Source {
     start: Option<f64>,
 }
 
+impl Source {
+    pub fn address(&self, start: Option<f64>) -> String {
+        let mut address = format!("https://m.youtube.com/watch?v={}", self.video_id);
+        if let Some(start) = start.or(self.start) {
+            use std::fmt::Write;
+            let _ = write!(address, "&t={}s", start.floor() as u64);
+        }
+        address
+    }
+}
+
 #[derive(Clone, Deserialize, PartialEq)]
 struct Entry {
     id: String,
@@ -609,7 +620,11 @@ impl PracticeView {
                     )
                     .child(view().flex_1().min_h(px(0.0)).mx(px(12.0)).child(surface))
                     .child(dynamic(move || {
-                        let source = source.practice_game()?.source?;
+                        let game = source.practice_game()?;
+                        if !game.cues.is_empty() {
+                            return None;
+                        }
+                        let source = game.source?;
                         let navigate = open_video.clone();
                         let time = source.start.map(timestamp);
                         let title = time.as_ref().map_or_else(
@@ -626,15 +641,7 @@ impl PracticeView {
                                     |time| format!("Open original YouTube video at {time}"),
                                 ))
                                 .on_press(move || {
-                                    let mut address = format!(
-                                        "https://m.youtube.com/watch?v={}",
-                                        source.video_id
-                                    );
-                                    if let Some(start) = source.start {
-                                        use std::fmt::Write;
-                                        let _ = write!(address, "&t={}s", start.floor() as u64);
-                                    }
-                                    navigate(address);
+                                    navigate(source.address(None));
                                 })
                                 .child(
                                     text(title)

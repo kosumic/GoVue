@@ -123,6 +123,12 @@ interfaces can use selected captions and original audio, with progress saved by
 Rust. See [interactive chat games](interactive-games.md) for the runtime contract
 and audio limits.
 
+Vocabulary and grammar practice based on a video includes caption controls
+automatically. Each referenced example shows **Listen** to play its original
+caption audio and **Open original** to open the video at that line. You do not
+need to request these buttons. A source caption without a valid audio boundary
+still supports opening the original video.
+
 Open **Practice** in the conversation sidebar to swipe through saved games:
 left for **Forgot**, right for **Know**. Activities retain their own interactions,
 and Undo restores the previous swipe. Progress survives app restarts and chat

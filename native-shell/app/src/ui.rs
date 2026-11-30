@@ -112,6 +112,18 @@ pub fn icon_button(
         .child(icon(path, 22.0, move || palette.ink()))
 }
 
+pub fn text_button(
+    palette: Palette,
+    label: &'static str,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    nsh_longbridge::button()
+        .variant(ButtonVariant::Ghost)
+        .accessibility_label(label)
+        .on_press(on_press)
+        .child(text(label).text_color(move || palette.ink()))
+}
+
 pub fn setting_switch(
     palette: Palette,
     label: String,

@@ -57,17 +57,28 @@ caption supplies the timestamp. Source identity and caption timing are frozen
 with the game. Source links reuse the app's video tab and preserve Practice
 progress for returning.
 
+In both chat and Practice, the native activity surface automatically displays
+each selected caption with **Listen** and **Open original** buttons. Generated
+HTML does not need to implement these controls. The source caption is also
+included in the audio selection when it has a valid bounded range, even if
+`cueIds` is empty. Captions without such a range keep their source link. These
+defaults apply to vocabulary and grammar examples without a special user prompt.
+
 ## Definition
 
 The tool accepts `title`, `html` (a body fragment), `css`, `script`, `rules` (a
-JSON-encoded string), `cueIds` (an array), and optional `sourceCueId`. Transcript context labels each
+JSON-encoded string), `cueIds` (an array), and optional `sourceCueId`. At most 24
+distinct audio captions may be selected, including the source caption.
+Transcript context labels each
 caption `cue-N`, where N is its zero-based normalized caption index. Selected
 caption text and timing are copied into the saved game, independently of the
 bounded transcript cache.
 
 Use semantic buttons, visible labels, and the theme variables `--background`,
-`--ink`, `--muted`, `--accent`, and `--raised`. The inline viewport is 400px high
-and scrolls internally. Use `textContent` for caption and user text.
+`--ink`, `--muted`, `--accent`, and `--raised`. The inline activity is 400px high.
+Caption controls share that space; generated content scrolls within its remaining
+viewport. The native controls show timestamps rather than caption text to avoid
+revealing exercise answers. Use `textContent` for caption and user text.
 
 ```js
 game.onState(state => {

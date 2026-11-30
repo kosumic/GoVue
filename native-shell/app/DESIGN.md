@@ -1,5 +1,34 @@
 # Shared native controls
 
+## Learning card caption controls
+
+The native card surface owns a bounded, scrollable caption footer in chat and
+Practice. Each referenced caption shows its timestamp, Listen, and Open
+original. The footer does not reveal caption text, which could spoil listening
+exercises. Generated game content keeps its own viewport; the footer uses the
+existing theme and shared buttons. Rust owns caption validation, playback,
+source navigation, and cancellation. Buttons retain semantic names and keyboard
+activation; timestamp labels wrap at phone widths.
+
+| Change | Motion and feedback | Reduced motion |
+| --- | --- | --- |
+| Listen/Open original press, hover, focus | Shared ghost button wash, ring, and press scale, existing 150ms duration | Immediate feedback, no scale |
+| Audio preparing/playing/error | Existing caption audio status and Stop control; immediate status updates reflect playback | Same status updates |
+| Card opens, closes, expands, or swipes away | Existing card lifecycle; footer mounts with the card and audio stops on disposal | Existing reduced-motion behavior |
+| Caption footer scroll | Direct native scrolling; no extra animation | Direct scrolling |
+
+There is no new selection animation or continuous visualizer. Verify controls,
+label wrapping, footer bounds, and light/dark appearance on Android first.
+
+Verification on 2026-11-30: `npm run check`, native formatting, Android release
+Clippy with warnings denied, and ARM64 release compilation/packaging passed.
+The physical Pixel 9 Pro rejected the preview update with
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE` because its installed preview has a
+different signing certificate. That installation was preserved. The new footer's
+radius, typography, spacing, alignment, light/dark colors, hover/pressed states,
+motion, keyboard, accessibility, and playback remain unverified on device; build
+checks do not establish those visual or interaction results. iOS was not run.
+
 GoVue targets Android and iOS. Shared controls live in `src/ui.rs` and use
 `nsh-longbridge` over NSH's semantic controls. Keep the existing neutral video
 browser palette, system type, Lucide-style SVG paths, and compact toolbars.
