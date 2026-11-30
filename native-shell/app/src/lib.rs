@@ -464,6 +464,13 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
     let mini = mini_player::MiniPlayer::new(core.clone(), mini_active, width, height);
     let fullscreen = player_window.presented;
     let immersive = computed(move || fullscreen.get() || pip_window.get());
+    let reader_bottom_inset = computed(move || {
+        if immersive.get() {
+            0.0
+        } else {
+            safe_area().bottom.0
+        }
+    });
     let beside = computed(move || fullscreen.get() && width.get() > height.get());
     effect({
         let watch = watch.clone();
@@ -652,10 +659,11 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
                             0.0
                         }
                     },
+                    reader_bottom_inset,
                 ))
                 .child(controls.error_view())
                 .child(chat_panel)
-                .child(chat_transcript.view(|| 0.0, || 0.0))
+                .child(chat_transcript.view(|| 0.0, || 0.0, reader_bottom_inset))
                 .child(watch_transcript.language_sheet())
                 .child(chat_transcript.language_sheet())
                 .child(words.popup())

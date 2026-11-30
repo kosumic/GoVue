@@ -112,7 +112,12 @@ impl ReaderView {
         self
     }
 
-    pub fn view(&self, top: impl Fn() -> f32 + 'static, left: impl Fn() -> f32 + 'static) -> If {
+    pub fn view(
+        &self,
+        top: impl Fn() -> f32 + 'static,
+        left: impl Fn() -> f32 + 'static,
+        bottom_inset: Memo<f32>,
+    ) -> If {
         let reader = self.reader.clone();
         let panel = self.clone();
         let top = Rc::new(top);
@@ -126,7 +131,10 @@ impl ReaderView {
                 view()
                     .absolute()
                     .top(move || px(top()))
-                    .bottom(px(0.0))
+                    // The retained browser paints behind the gesture area.
+                    // Cover it too, while keeping reader controls above it.
+                    .bottom(move || px(-bottom_inset.get()))
+                    .pb(move || px(bottom_inset.get()))
                     .left(move || px(left()))
                     .right(px(0.0))
                     .bg(move || p.background())
@@ -274,6 +282,7 @@ impl ReaderView {
                             .pl(px(4.0))
                             .child(
                                 text("Transcript")
+                                    .truncate()
                                     .text_size(px(17.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(move || p.ink()),

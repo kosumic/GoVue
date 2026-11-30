@@ -403,6 +403,7 @@ fn transcript(
     audio_key: &str,
     fresh: bool,
 ) -> Result<Value> {
+    let _span = crate::trace::Section::begin(c"GoVue extraction: transcript");
     let mut page_attempted = false;
     if !fresh {
         let mut command = json!({"op":"restore","videoId":id,"audioKey":audio_key});
@@ -413,35 +414,48 @@ fn transcript(
         if !saved.is_null() && (track == "default" || saved["trackId"] == track) {
             return Ok(saved);
         }
-        // Cached, normalized metadata already identifies this video's selected
-        // language. The active page can retrieve it without a guest media
-        // request, which may require verification even when the page plays.
-        let mut metadata_request = json!({"op":"restore","videoId":id,"audioKey":audio_key});
-        if let Some((_, source)) = track
-            .strip_prefix("translate:")
-            .and_then(|id| id.split_once(':'))
-        {
-            metadata_request["trackId"] = json!(source);
+    }
+    // Refresh caption text, but reuse normalized track metadata to ask the
+    // active page first. Rebuilding the guest player for every language adds
+    // network requests and can fail even while the retained page plays.
+    let mut metadata_request = json!({"op":"restore","videoId":id,"audioKey":audio_key});
+    if let Some((_, source)) = track
+        .strip_prefix("translate:")
+        .and_then(|id| id.split_once(':'))
+    {
+        metadata_request["trackId"] = json!(source);
+    }
+    if let Some(mut cached) = crate::transcript::restore(&metadata_request, root)
+        .ok()
+        .and_then(|value| serde_json::from_value::<Transcript>(value).ok())
+        && let Some(selected) = if track == "default" {
+            cached
+                .track_metadata
+                .as_ref()
+                .and_then(|metadata| crate::caption_tracks::default_track(&cached.tracks, metadata))
+                .or_else(|| {
+                    cached
+                        .tracks
+                        .iter()
+                        .find(|track| track.translated_from.is_none())
+                })
+        } else {
+            cached.tracks.iter().find(|t| t.id == track)
         }
-        if track != "default"
-            && let Ok(mut cached) = serde_json::from_value::<Transcript>(
-                crate::transcript::restore(&metadata_request, root)?,
-            )
-            && let Some(selected) = cached.tracks.iter().find(|t| t.id == track).cloned()
-        {
-            match page::captions(job, root, id, &selected) {
-                Ok(Some((segments, metadata))) => {
-                    cached.track_id = selected.id;
-                    cached.language = selected.label;
-                    cached.segments = segments;
-                    cached.caption_metadata = Some(metadata);
-                    return persist_transcript(job, root, cached);
-                }
-                Ok(None) => {}
-                Err(_) => page_attempted = true,
+        .cloned()
+    {
+        match page::captions(job, root, id, &selected) {
+            Ok(Some((segments, metadata))) => {
+                cached.track_id = selected.id;
+                cached.language = selected.label;
+                cached.segments = segments;
+                cached.caption_metadata = Some(metadata);
+                return persist_transcript(job, root, cached);
             }
-            job.check()?;
+            Ok(None) => {}
+            Err(_) => page_attempted = true,
         }
+        job.check()?;
     }
     let player = player_cache::player(job, root, id, fresh, true)?;
     let source_id = track

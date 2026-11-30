@@ -123,9 +123,109 @@ fn cached_translation_uses_its_source_catalog_and_the_page_before_denied_guest_r
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(calls.load(Ordering::Relaxed), 0);
+    // Refresh must fetch new text from the live page, even when guest metadata
+    // requests fail. The saved source catalogs identify both selected tracks.
     call(
         root,
-        json!({"op":"transcript_session_dispose","sessionId":"fixture","version":1}),
+        json!({"op":"transcript_session_load","sessionId":"fixture","version":2,
+        "videoId":VIDEO,"trackIds":[".en",TARGET],"fresh":true}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        for task in call(root, json!({"op":"extract_page_tasks"}))["tasks"]
+            .as_array()
+            .unwrap()
+        {
+            let track = task["task"]["trackId"].as_str().unwrap();
+            assert!([".en", TARGET].contains(&track));
+            let text = if track == TARGET {
+                "新字幕"
+            } else {
+                "Refreshed caption"
+            };
+            let source = json!({"events":[{"tStartMs":0,"dDurationMs":1000,
+                "segs":[{"utf8":text}]}]})
+            .to_string();
+            let raw = json!({"type":"captionPage","requestId":task["requestId"],
+                "taskId":task["task"]["taskId"],"videoId":VIDEO,"trackId":track,
+                "ok":true,"format":"timedtext","source":source});
+            call(
+                root,
+                json!({"op":"extract_page","requestId":task["requestId"],
+                "origin":"https://m.youtube.com","raw":raw.to_string()}),
+            );
+        }
+        let state = call(
+            root,
+            json!({"op":"transcript_session_snapshot","sessionId":"fixture"}),
+        );
+        assert_eq!(
+            calls.load(Ordering::Relaxed),
+            0,
+            "Refreshing known tracks must not depend on guest metadata requests"
+        );
+        if state["loading"] == false {
+            assert!(state["error"].is_null(), "{state}");
+            assert_eq!(
+                state["documents"][0]["data"]["segments"][0]["text"],
+                "Refreshed caption"
+            );
+            assert_eq!(
+                state["documents"][1]["data"]["segments"][0]["text"],
+                "新字幕"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "Refresh stalled: {state}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // A refresh with no explicit language still resolves the original track
+    // from saved metadata rather than returning its old caption text.
+    call(
+        root,
+        json!({"op":"extract_start","kind":"transcript","requestId":"refresh-default",
+        "videoId":VIDEO,"trackId":"default","fresh":true}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let tasks = call(root, json!({"op":"extract_page_tasks"}));
+        if let Some(task) = tasks["tasks"].as_array().unwrap().first() {
+            assert_eq!(task["task"]["trackId"], ".en");
+            let source = json!({"events":[{"tStartMs":0,"dDurationMs":1000,
+                "segs":[{"utf8":"Default refreshed"}]}]})
+            .to_string();
+            let raw = json!({"type":"captionPage","requestId":task["requestId"],
+                "taskId":task["task"]["taskId"],"videoId":VIDEO,"trackId":".en",
+                "ok":true,"format":"timedtext","source":source});
+            call(
+                root,
+                json!({"op":"extract_page","requestId":task["requestId"],
+                "origin":"https://m.youtube.com","raw":raw.to_string()}),
+            );
+        }
+        let state = call(
+            root,
+            json!({"op":"extract_poll","requestId":"refresh-default"}),
+        );
+        assert!(state["error"].is_null(), "{state}");
+        if state["done"] == true {
+            assert_eq!(state["value"]["segments"][0]["text"], "Default refreshed");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Default refresh stalled: {state}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    call(
+        root,
+        json!({"op":"extract_release","requestId":"refresh-default"}),
+    );
+    call(
+        root,
+        json!({"op":"transcript_session_dispose","sessionId":"fixture","version":2}),
     );
     call(
         root,

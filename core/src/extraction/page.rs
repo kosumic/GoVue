@@ -67,6 +67,7 @@ pub(super) fn captions(
     let Some(adapter) = adapter else {
         return Ok(None);
     };
+    let _span = crate::trace::Section::begin(c"GoVue extraction: caption page");
     let raw = job.evaluate(json!({"stage":STAGE,"adapterId":adapter,"videoId":video,
         "trackId":track.id,"sourceTrackId":track.translated_from.as_deref().unwrap_or(&track.id),
         "language":track.language,"automatic":track.automatic,"label":track.label}))?;

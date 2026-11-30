@@ -29,6 +29,26 @@ does not add page transitions or new asynchronous/loading states. Verify the
 controls in light and dark, including disabled actions and reduced motion, on
 Android first and then iOS when an Apple build host is available.
 
+## Transcript safe area
+
+The transcript's opaque surface covers the bottom gesture area occupied by the
+retained browser. Its content keeps the existing safe-area padding. Fullscreen
+and PiP use their existing zero inset. Insets follow layout directly, including
+rotation; this correction adds no animated transition or motion token.
+
+Verified the ARM64 release on the connected Pixel 9 Pro on 2026-11-30.
+The dark loading and loaded surfaces cover the gesture area. Both languages
+scroll independently; the final English caption remains fully readable above
+the gesture bar. A partially visible next row at a pane edge is scrollable
+content, not lost text.
+
+Radius, spacing, and alignment retain the existing controls. The heading now
+uses the existing single-line truncation treatment at narrow widths. Color
+comes from the existing background token. Refresh, loading/disabled actions,
+and manual scrolling were exercised; hover does not apply to this touch check.
+Inset changes follow layout directly and add no motion. Light appearance,
+full keyboard/screen-reader operation, and iOS were not exercised in this check.
+
 ## Verification
 
 Reviewed the ARM64 preview release on an Android 36 Pixel 9 Pro emulator on
