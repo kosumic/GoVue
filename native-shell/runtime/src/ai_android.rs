@@ -44,9 +44,9 @@ impl AiPlatform for AndroidAi {
                     )?
                     .l()?;
                 let value = JString::from(value);
-                Ok((!value.is_null())
+                (!value.is_null())
                     .then(|| env.get_string(&value).map(String::from))
-                    .transpose()?)
+                    .transpose()
             })
             .flatten();
         AiSecret {

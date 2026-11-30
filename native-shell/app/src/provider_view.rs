@@ -391,10 +391,10 @@ impl ProviderView {
                 } else {
                     match core.ai::<Value>(json!({"op":"ai_export"})).await {
                         Ok(data) => {
-                            set_clipboard(
+                            drop(set_clipboard(
                                 serde_json::to_string_pretty(&data)
                                     .unwrap_or_else(|_| data.to_string()),
-                            );
+                            ));
                             crate::downloads::alert(
                                 "Provider and model settings were copied without credentials."
                                     .into(),

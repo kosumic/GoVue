@@ -794,7 +794,7 @@ impl WordTools {
                                     .disabled(pending)
                                     .on_press(move || {
                                         if let Some(range) = range.get_untracked() {
-                                            set_clipboard(range.word);
+                                            drop(set_clipboard(range.word));
                                             copied.set(true);
                                             let version = revision.get_untracked();
                                             spawn(async move {

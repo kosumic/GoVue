@@ -322,6 +322,7 @@ impl Downloads {
         self.owner.run(|| {
             spawn(async move {
                 let answer = dialog(Dialog {
+                    input: None,
                     id: 0,
                     title: Some(title),
                     message: Some(description),
@@ -343,10 +344,10 @@ impl Downloads {
                     sheet: false,
                 })
                 .await;
-                if matches!(answer, 1 | 2) {
+                if matches!(answer.index, 1 | 2) {
                     downloads.selected.set(None);
                     downloads.run(
-                        json!({"op":"downloads_runner_remove","ids":ids,"deleteMedia":answer==2}),
+                        json!({"op":"downloads_runner_remove","ids":ids,"deleteMedia":answer.index==2}),
                     );
                 }
             })
@@ -437,6 +438,7 @@ impl Downloads {
 
 pub async fn alert(message: String) {
     let _ = dialog(Dialog {
+        input: None,
         id: 0,
         title: Some("GoVue".into()),
         message: Some(message),

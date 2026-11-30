@@ -307,7 +307,7 @@ impl ReaderView {
                                 query.set(String::new());
                             }
                         })
-                        .size(px(40.0))
+                        .size(ui::ControlSize::Sm)
                         .disabled(move || !ready.get()),
                     )
                     .when(watch_reader, |header| {
@@ -316,7 +316,7 @@ impl ReaderView {
                                 copied.set(false);
                                 refresh.retry();
                             })
-                            .size(px(40.0))
+                            .size(ui::ControlSize::Sm)
                             .disabled(move || {
                                 documents.with(|snapshot| {
                                     snapshot.as_ref().is_some_and(|snapshot| snapshot.loading)
@@ -328,24 +328,27 @@ impl ReaderView {
                         ui::icon_button(p, INFORMATION, "Caption details", move || {
                             details.details()
                         })
-                        .size(px(40.0))
+                        .size(ui::ControlSize::Sm)
                         .disabled(move || !ready.get()),
                     )
                     .child(
                         ui::icon_button(p, ui::COPY, "Copy transcript", move || copy.export(false))
-                            .size(px(40.0))
+                            .size(ui::ControlSize::Sm)
                             .disabled(move || !ready.get())
-                            .label(move || {
-                                if copied.get() {
-                                    "Transcript copied"
-                                } else {
-                                    "Copy transcript"
-                                }
+                            .accessibility_label(move || {
+                                Some(
+                                    if copied.get() {
+                                        "Transcript copied"
+                                    } else {
+                                        "Copy transcript"
+                                    }
+                                    .into(),
+                                )
                             }),
                     )
                     .child(
                         ui::icon_button(p, SHARE, "Share transcript", move || share.export(true))
-                            .size(px(40.0))
+                            .size(ui::ControlSize::Sm)
                             .disabled(move || !ready.get()),
                     )
                     .when_some(self.download.clone(), |header, (watch, downloads)| {
@@ -356,7 +359,7 @@ impl ReaderView {
                                     downloads.confirm_video(video);
                                 }
                             })
-                            .size(px(40.0))
+                            .size(ui::ControlSize::Sm)
                             .disabled(move || ready.video().is_none()),
                         )
                     })
@@ -367,7 +370,7 @@ impl ReaderView {
                             query.set(String::new());
                             close.close();
                         })
-                        .size(px(40.0)),
+                        .size(ui::ControlSize::Sm),
                     ),
             )
             .child(when(copied, move || {
@@ -659,7 +662,7 @@ impl ReaderView {
                     }
                 }
                 Ok(content) => {
-                    set_clipboard(content);
+                    drop(set_clipboard(content));
                     copied.set(true);
                 }
                 Err(reason) => error.set(Some(reason.to_string())),
@@ -685,6 +688,7 @@ impl ReaderView {
                 ),
             };
             let _ = dialog(Dialog {
+                input: None,
                 id: 0,
                 title: Some(title),
                 message: Some(message),

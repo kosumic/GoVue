@@ -366,47 +366,21 @@ impl Editor {
     }
 
     fn size_slider(&self) -> View {
-        let p = self.p;
         let style = self.style;
-        let width = signal(1.0_f32);
         let slider = self.clone();
-        let drag = Rc::new(move |event: &ResponderEvent| {
-            let fraction = f64::from((event.location.x.0 / width.get_untracked()).clamp(0.0, 1.0));
-            slider.change(|style| style.scale = (50.0 + 250.0 * fraction).round() / 100.0);
-        });
-        let fill = move || percentage(style.with(|style| (style.scale as f32 - 0.5) / 2.5));
-        let start = drag.clone();
         let release = self.clone();
-        let terminate = self.clone();
-        view()
-            .h(px(32.0))
-            .justify_center()
-            .label("Subtitle text size")
-            .on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0.max(1.0)))
-            .claim_touches(TouchClaim::on_start())
-            .keep_touches(true)
-            .on_responder_grant(move |event: &ResponderEvent| start(event))
-            .on_responder_move(move |event: &ResponderEvent| drag(event))
-            .on_responder_release(move |_: &ResponderEvent| release.save())
-            .on_responder_terminate(move |_: &ResponderEvent| terminate.save())
-            .child(
-                view()
-                    .h(px(3.0))
-                    .bg(move || p.raised())
-                    .pointer_events(PointerEvents::None)
-                    .child(view().h_full().w(fill).bg(rgb(0x3ea6ff))),
-            )
-            .child(
-                view()
-                    .absolute()
-                    .top(px(10.0))
-                    .left(fill)
-                    .ml(px(-6.0))
-                    .size(px(12.0))
-                    .rounded(px(6.0))
-                    .bg(rgb(0x3ea6ff))
-                    .pointer_events(PointerEvents::None),
-            )
+        view().child(
+            ui::slider()
+                .accessibility_label("Subtitle text size")
+                .min(50.0)
+                .max(300.0)
+                .step(1.0)
+                .value(move || ui::SliderValue::Single(style.with(|style| style.scale * 100.0)))
+                .on_change(move |value: &ui::SliderValue| {
+                    slider.change(|style| style.scale = value.end() / 100.0);
+                })
+                .on_change_end(move |_: &ui::SliderValue| release.save()),
+        )
     }
 
     fn color_picker(&self) -> View {

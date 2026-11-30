@@ -311,7 +311,7 @@ fn button(p: Palette, label: &'static str, action: impl Fn() + 'static) -> View 
 }
 
 fn copy(text: String, feedback: Signal<u64>) {
-    set_clipboard(text);
+    drop(set_clipboard(text));
     let version = feedback.get_untracked() + 1;
     feedback.set(version);
     spawn(async move {

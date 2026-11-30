@@ -549,7 +549,7 @@ impl DownloadLibrary {
                                 }))
                                 .child(row_action(p, "Copy video ID".into(), move || {
                                     selected.set(None);
-                                    nsh_core::element::set_clipboard(clipboard.clone());
+                                    drop(nsh_core::element::set_clipboard(clipboard.clone()));
                                 }))
                                 .child(row_action(p, "Open on YouTube".into(), move || {
                                     library.close();

@@ -1,4 +1,43 @@
 use nsh_core::{element::ImageSrc, prelude::*};
+pub use nsh_longbridge::{ButtonElement, Size as ControlSize, SliderValue, slider};
+use nsh_longbridge::{ButtonVariant, SwitchElement};
+
+pub fn install_theme() {
+    let mut theme = nsh_base::Theme::default();
+    for (name, light, dark) in [
+        ("background", 0xffffff, 0x0f0f0f),
+        ("foreground", 0x0f0f0f, 0xffffff),
+        ("primary", 0x0f0f0f, 0xffffff),
+        ("primary-foreground", 0xffffff, 0x0f0f0f),
+        ("muted-foreground", 0x606060, 0xaaaaaa),
+        ("muted", 0xf2f2f2, 0x272727),
+        ("secondary", 0xf2f2f2, 0x272727),
+        ("secondary-foreground", 0x0f0f0f, 0xffffff),
+        ("accent", 0xf2f2f2, 0x272727),
+        ("accent-foreground", 0x0f0f0f, 0xffffff),
+        ("ring", 0x065fd4, 0x3ea6ff),
+    ] {
+        theme.set_color(name, AdaptiveColor::rgb(light, dark));
+    }
+    theme.set_number(
+        "control-height-touch",
+        if cfg!(target_os = "android") {
+            48.0
+        } else {
+            44.0
+        },
+    );
+    theme.set_number(
+        "touch-target",
+        if cfg!(target_os = "android") {
+            48.0
+        } else {
+            44.0
+        },
+    );
+    theme.set_number("duration", 150.0);
+    set_tokens(theme);
+}
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -7,19 +46,27 @@ pub struct Palette {
 
 impl Palette {
     pub fn background(self) -> Hsla {
-        rgb(if self.dark.get() { 0x0f0f0f } else { 0xffffff }).into()
+        self.resolve(nsh_base::theme().background)
     }
 
     pub fn ink(self) -> Hsla {
-        rgb(if self.dark.get() { 0xffffff } else { 0x0f0f0f }).into()
+        self.resolve(nsh_base::theme().foreground)
     }
 
     pub fn muted(self) -> Hsla {
-        rgb(if self.dark.get() { 0xaaaaaa } else { 0x606060 }).into()
+        self.resolve(nsh_base::theme().muted_foreground)
     }
 
     pub fn raised(self) -> Hsla {
-        rgb(if self.dark.get() { 0x272727 } else { 0xf2f2f2 }).into()
+        self.resolve(nsh_base::theme().muted)
+    }
+
+    fn resolve(self, color: AdaptiveColor) -> Hsla {
+        if self.dark.get() {
+            color.dark
+        } else {
+            color.light
+        }
     }
 }
 
@@ -53,14 +100,42 @@ pub fn icon_button(
     path: &'static str,
     label: &'static str,
     on_press: impl Fn() + 'static,
-) -> View {
-    press()
-        .size(px(44.0))
-        .items_center()
-        .justify_center()
-        .label(label)
+) -> ButtonElement {
+    nsh_longbridge::button()
+        .variant(ButtonVariant::Ghost)
+        // `icon_only` hides children; GoVue supplies its own SVG paths.
+        .aspect_square()
+        .flex_shrink_0()
+        .px_0()
+        .accessibility_label(label)
         .on_press(on_press)
         .child(icon(path, 22.0, move || palette.ink()))
+}
+
+pub fn setting_switch(
+    palette: Palette,
+    label: String,
+    detail: Option<String>,
+    enabled: impl Fn() -> bool + 'static,
+    change: impl Fn(bool) + 'static,
+) -> SwitchElement {
+    nsh_longbridge::switch()
+        .checked(enabled)
+        .accessibility_label(label.clone())
+        .on_change(move |checked: &bool| change(*checked))
+        .flex_row_reverse()
+        .label_class("flex-1")
+        .min_h(px(48.0))
+        .py_2()
+        .child(
+            view()
+                .flex_1()
+                .gap_1()
+                .child(text(label).text_sm().text_color(move || palette.ink()))
+                .children(
+                    detail.map(|detail| text(detail).text_xs().text_color(move || palette.muted())),
+                ),
+        )
 }
 
 pub fn press() -> View {

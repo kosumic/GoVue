@@ -137,6 +137,7 @@ pub fn about(
                     let browser = browser.clone();
                     spawn(async move {
                         let response = dialog(Dialog {
+                            input: None,
                             id: 0,
                             title: Some("Clear cache?".into()),
                             message: Some("Remove cached web resources from YouTube.".into()),
@@ -144,7 +145,7 @@ pub fn about(
                             cancelable: true,
                             sheet: false,
                         }).await;
-                        if response == 1 { browser.clear_cache(); cache.set(true); }
+                        if response.index == 1 { browser.clear_cache(); cache.set(true); }
                     });
                 }))
                 .child(diagnostics(p, core.clone(), downloads.clone(), version.clone(), false))

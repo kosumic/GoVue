@@ -667,7 +667,11 @@ impl ChatView {
                                                                     p,
                                                                     ui::COPY,
                                                                     "Copy prompt",
-                                                                    move || set_clipboard(value()),
+                                                                    move || {
+                                                                        drop(
+                                                                            set_clipboard(value()),
+                                                                        );
+                                                                    },
                                                                 ))
                                                                 .child(
                                                                     ui::icon_button(

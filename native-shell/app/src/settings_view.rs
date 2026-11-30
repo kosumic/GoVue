@@ -3,7 +3,7 @@ use std::rc::Rc;
 use govue_shell_runtime::{CaptionStyle, Core};
 use nsh_core::element::{dialog, pick_files};
 use nsh_core::{
-    Checked, Dialog, DialogButton, DialogButtonStyle, PressEvent,
+    Dialog, DialogButton, DialogButtonStyle,
     file_dialog::FileFilter,
     picker::{FilePickRequest, PickedStatus},
     prelude::*,
@@ -441,6 +441,7 @@ impl SettingsView {
             return;
         };
         let action = dialog(Dialog {
+            input: None,
             id: 0,
             title: Some("Import settings?".into()),
             message: Some("This replaces matching extension and player preferences.".into()),
@@ -458,7 +459,7 @@ impl SettingsView {
             sheet: false,
         })
         .await;
-        if action == 1 && self.open.get_untracked() == Some(SettingsScreen::Backup) {
+        if action.index == 1 && self.open.get_untracked() == Some(SettingsScreen::Backup) {
             self.preferences.imported.set(false);
             let _ = self
                 .preferences
@@ -502,6 +503,7 @@ impl SettingsView {
                         let reset = reset.clone();
                         spawn(async move {
                             let action = dialog(Dialog {
+                                input: None,
                                 id: 0,
                                 title: Some("Reset extensions?".into()),
                                 message: Some(
@@ -521,7 +523,7 @@ impl SettingsView {
                                 sheet: false,
                             })
                             .await;
-                            if action == 1 {
+                            if action.index == 1 {
                                 reset.request(json!({"reset":true}));
                             }
                         });
@@ -634,39 +636,22 @@ impl SettingsView {
         });
         let category = node.category;
         let target = node.key;
-        row(p, &node.title, node.summary.as_deref(), depth, move || {
-            let active = !enabled.get_untracked();
-            if let Some(category) = &category {
-                preferences.request(json!({"category":{"id":category,"enabled":active}}));
-            } else if let Some(key) = &target {
-                preferences.update(json!({key:active}));
-            }
-        })
-        .role(AccessibilityRole::Switch)
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if enabled.get() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .child(
-            view()
-                .relative()
-                .w(px(42.0))
-                .h(px(24.0))
-                .rounded(px(12.0))
-                .bg(move || if enabled.get() { p.ink() } else { p.muted() })
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(3.0))
-                        .left(move || px(if enabled.get() { 21.0 } else { 3.0 }))
-                        .size(px(18.0))
-                        .rounded(px(9.0))
-                        .bg(move || p.background()),
-                ),
+        view().child(
+            ui::setting_switch(
+                p,
+                node.title,
+                node.summary,
+                move || enabled.get(),
+                move |active| {
+                    if let Some(category) = &category {
+                        preferences.request(json!({"category":{"id":category,"enabled":active}}));
+                    } else if let Some(key) = &target {
+                        preferences.update(json!({key:active}));
+                    }
+                },
+            )
+            .pl(px(16.0 + depth.saturating_sub(1) as f32 * 12.0))
+            .pr_4(),
         )
     }
 
@@ -675,7 +660,6 @@ impl SettingsView {
         let settings = self.preferences.clone();
         let read = self.preferences.clone();
         let value = computed(move || read.read("hapticStrength").as_u64().unwrap_or(0));
-        let width = signal(1.0_f32);
         view()
             .px(px(20.0))
             .py(px(10.0))
@@ -693,27 +677,15 @@ impl SettingsView {
                 .text_color(move || p.muted()),
             )
             .child(
-                press()
-                    .label("Haptic strength")
-                    .h(px(32.0))
-                    .justify_center()
-                    .on_layout(move |bounds: &Bounds<Points>| {
-                        width.set(bounds.size.width.0.max(1.0))
-                    })
-                    .on_press(move |event: &PressEvent| {
-                        let percent = (event.position.x.0 / width.get_untracked() * 100.0)
-                            .clamp(0.0, 100.0)
-                            .round() as u32;
-                        settings.update(json!({"hapticStrength":percent}));
-                    })
-                    .child(
-                        view().h(px(3.0)).bg(move || p.muted()).child(
-                            view()
-                                .h_full()
-                                .w(move || percentage(value.get() as f32 / 100.0))
-                                .bg(rgb(0x3ea6ff)),
-                        ),
-                    ),
+                ui::slider()
+                    .accessibility_label("Haptic strength")
+                    .min(0.0)
+                    .max(100.0)
+                    .step(1.0)
+                    .value(move || ui::SliderValue::Single(value.get() as f64))
+                    .on_change_end(move |value: &ui::SliderValue| {
+                        settings.update(json!({"hapticStrength":value.end().round() as u32}));
+                    }),
             )
     }
 }

@@ -818,44 +818,7 @@ fn download_switch(
     enabled: impl Fn() -> bool + Copy + 'static,
     change: impl Fn(bool) + 'static,
 ) -> View {
-    press()
-        .h(px(52.0))
-        .flex_row()
-        .items_center()
-        .role(AccessibilityRole::Switch)
-        .label(label)
-        .accessibility_state(move || AccessibilityState {
-            checked: Some(if enabled() {
-                Checked::True
-            } else {
-                Checked::False
-            }),
-            ..Default::default()
-        })
-        .on_press(move || change(!enabled()))
-        .child(
-            text(label)
-                .flex_1()
-                .text_size(px(14.0))
-                .text_color(move || p.ink()),
-        )
-        .child(
-            view()
-                .relative()
-                .w(px(42.0))
-                .h(px(24.0))
-                .rounded(px(12.0))
-                .bg(move || if enabled() { p.ink() } else { p.muted() })
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(3.0))
-                        .left(move || px(if enabled() { 21.0 } else { 3.0 }))
-                        .size(px(18.0))
-                        .rounded(px(9.0))
-                        .bg(move || p.background()),
-                ),
-        )
+    view().child(ui::setting_switch(p, label.into(), None, enabled, change))
 }
 
 const LANGUAGES: [(&str, &str); 13] = [

@@ -125,7 +125,7 @@ pub fn segments_view(
                                         let link = link.clone();
                                         spawn(async move {
                                             if share(request).await.is_err() {
-                                                set_clipboard(link);
+                                                drop(set_clipboard(link));
                                             }
                                         });
                                     })

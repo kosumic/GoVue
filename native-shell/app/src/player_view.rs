@@ -1261,6 +1261,7 @@ impl PlayerControls {
             Err(message) => {
                 spawn(async move {
                     dialog(Dialog {
+                        input: None,
                         id: 0,
                         title: Some("Could not change playback".into()),
                         message: Some(message),

@@ -736,7 +736,7 @@ fn icon_action(
 }
 
 fn copy(content: String, copied: Signal<bool>) {
-    set_clipboard(content);
+    drop(set_clipboard(content));
     copied.set(true);
     spawn(async move {
         timer(std::time::Duration::from_millis(1300)).await;

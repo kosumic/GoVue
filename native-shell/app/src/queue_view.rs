@@ -126,6 +126,7 @@ pub fn queue_sheet(
                             let clear = clear.clone();
                             spawn(async move {
                                 if dialog(Dialog {
+                                    input: None,
                                     id: 0,
                                     title: Some("Clear queue?".into()),
                                     message: Some("Remove all videos from the queue?".into()),
@@ -142,7 +143,7 @@ pub fn queue_sheet(
                                     cancelable: true,
                                     sheet: false,
                                 })
-                                .await
+                                .await.index
                                     == 1
                                 {
                                     clear.update("clear", json!({}));

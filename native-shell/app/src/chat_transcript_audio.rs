@@ -125,7 +125,7 @@ impl TranscriptAudio {
                         )
                         .child(
                             ui::icon_button(p, ui::STOP, "Stop line audio", move || stop.stop())
-                                .size(px(40.0)),
+                                .size(ui::ControlSize::Sm),
                         )
                 },
             ))

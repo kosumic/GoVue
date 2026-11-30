@@ -105,7 +105,7 @@ const APP_ID: &str = match option_env!("GOVUE_APP_ID") {
 };
 
 #[cfg(target_os = "android")]
-::nsh::ui_sets!(vec![nsh_base::registry()]);
+::nsh::ui_sets!(vec![nsh_base::registry(), nsh_longbridge::registry()]);
 #[cfg(target_os = "android")]
 ::nsh::main!(nsh_core::element::Root::of::<GoVue>().app_id(APP_ID));
 
@@ -114,7 +114,7 @@ pub fn run_ios() {
     ai_ios::install();
     chat_notifications_ios::install();
     downloads_ios::install();
-    nsh_platform_ios::set_ui_sets(vec![nsh_base::registry()]);
+    nsh_platform_ios::set_ui_sets(vec![nsh_base::registry(), nsh_longbridge::registry()]);
     nsh_platform_ios::set_components(|components| {
         camera_ios::register(components);
         chat_notifications_ios::register(components);
@@ -134,6 +134,7 @@ pub fn run_ios() {
 
 #[component]
 fn GoVue() -> impl IntoElement {
+    ui::install_theme();
     #[cfg(target_os = "android")]
     let core = Core::android();
     #[cfg(target_os = "ios")]
