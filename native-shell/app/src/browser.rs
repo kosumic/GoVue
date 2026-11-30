@@ -85,6 +85,7 @@ impl Browser {
         settings_screen: Signal<Option<SettingsScreen>>,
         downloads: Downloads,
     ) -> Self {
+        let _startup = govue_core::trace::Section::begin(c"GoVue startup: browser state construct");
         let (actions, pending) = mpsc::unbounded_channel();
         let browser = Self {
             captions: CaptionPage::new(core.clone()),

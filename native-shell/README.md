@@ -26,6 +26,43 @@ Android distribution signing key through `GOVUE_ANDROID_KEYSTORE`,
 produces an unsigned APK. Set `GOVUE_PREVIEW=1` for a debug-signed release APK
 with the separate `io.github.kaminarios.govue.nsh` identity.
 
+Android release builds expose fixed `GoVue startup:` Perfetto sections for
+Activity setup, host services, Native Shell initialization, the Rust root and workspace,
+and WebView construction and configuration. One-time milestones follow the
+active browser through bridge readiness, contentful paint, visual-state
+confirmation, and launch-cover removal. The asynchronous
+`GoVue startup: activity to content drawn` span ends after the first draw with
+the cover removed, when the Activity also calls `reportFullyDrawn()`. An error
+screen can complete launch too; look for `GoVue startup: browser error`.
+Activity destruction before completion closes the span with a distinct marker.
+The span starts at `onCreate`, so use Android's system startup metrics in the
+same recording to include process creation before that point.
+
+To record a cold launch on a connected Android 10+ device, install the ARM64
+release APK, then run these commands in `nix develop path:.` from the repo root.
+Use `adb -s SERIAL` for each command when multiple devices are connected.
+
+```sh
+pkg=io.github.kaminarios.govue.nsh # use io.github.kaminarios.govue for distribution
+mkdir -p .cache/startup
+adb shell am force-stop "$pkg"
+adb shell perfetto --background-wait --txt -c - \
+  -o /data/misc/perfetto-traces/govue-startup.pftrace < scripts/app-startup.pbtxt
+adb shell am start -W -n "$pkg/com.longbridge.nsh.GoVueActivity"
+sleep 16
+adb pull /data/misc/perfetto-traces/govue-startup.pftrace .cache/startup/
+adb shell rm /data/misc/perfetto-traces/govue-startup.pftrace
+```
+
+Open `.cache/startup/govue-startup.pftrace` at <https://ui.perfetto.dev> and
+search for `GoVue startup:`. The config includes scheduling, WebView, GC, and
+Binder events alongside the existing `GoVue core op:` sections so you can
+separate CPU work from waits. Increase `duration_ms` and the wait if content
+does not appear within 15 seconds. For a warm resume, send the app Home and
+relaunch without force-stopping; an existing Activity does not repeat the
+creation-to-content span. No URLs, page contents, tokens, or user data are
+included in GoVue's labels. The Rust sections are no-ops on iOS.
+
 On Apple Silicon with Xcode, build the iPhone or iPad simulator release with
 the same standalone page-bundler dependencies.
 

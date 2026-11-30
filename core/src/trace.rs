@@ -10,6 +10,8 @@ unsafe extern "C" {
     fn ATrace_endSection();
 }
 
+/// A synchronous trace section. Keep it on one thread and never across an await.
+/// On other platforms this is a no-op.
 pub struct Section {
     #[cfg(target_os = "android")]
     active: bool,
@@ -18,6 +20,7 @@ pub struct Section {
 }
 
 impl Section {
+    /// Begins a section with a static label, without recording application data.
     pub fn begin(name: &'static CStr) -> Self {
         #[cfg(target_os = "android")]
         {

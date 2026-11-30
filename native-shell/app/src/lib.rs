@@ -134,12 +134,17 @@ pub fn run_ios() {
 
 #[component]
 fn GoVue() -> impl IntoElement {
+    let _startup = govue_core::trace::Section::begin(c"GoVue startup: Rust root");
     ui::install_theme();
     #[cfg(target_os = "android")]
     let core = Core::android();
     #[cfg(target_os = "ios")]
     let core = Core::ios();
-    match core.and_then(|core| Ok((WatchPlayback::new(core.clone())?, core))) {
+    let core = core.and_then(|core| {
+        let _startup = govue_core::trace::Section::begin(c"GoVue startup: playback session");
+        Ok((WatchPlayback::new(core.clone())?, core))
+    });
+    match core {
         Ok((watch, core)) => workspace(core, watch),
         Err(error) => {
             let page = view().p_safe_area().child(text(error.to_string()));
@@ -151,6 +156,7 @@ fn GoVue() -> impl IntoElement {
 }
 
 fn workspace(core: Core, watch: WatchPlayback) -> View {
+    let _startup = govue_core::trace::Section::begin(c"GoVue startup: workspace construct");
     let downloads = Downloads::new(core.clone());
     let subtitles = WatchSubtitles::new(core.clone(), watch.clone());
     let preferences = Preferences::new(core.clone());

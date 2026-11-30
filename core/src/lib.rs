@@ -25,7 +25,8 @@ mod media;
 mod player;
 mod request_lock;
 mod speech;
-mod trace;
+/// Lightweight, thread-bound sections for Android Perfetto recordings.
+pub mod trace;
 mod transcript;
 mod transcript_playback;
 mod transcript_reader;

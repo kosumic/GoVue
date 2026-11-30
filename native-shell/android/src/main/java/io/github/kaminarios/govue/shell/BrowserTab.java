@@ -51,6 +51,7 @@ public final class BrowserTab implements NshComponent {
     private static final int MAX_MESSAGE = 8_100_000;
 
     private final NshComponentContext context;
+    private final StartupTrace startup;
     private final FrameLayout container;
     private WebView web;
     private ScriptHandler documentStart;
@@ -70,15 +71,17 @@ public final class BrowserTab implements NshComponent {
     private CancellationSignal prefetch;
     private String prefetchedAddress;
 
-    public static void register(NshView view) {
-        view.registerComponent("govue/browser-tab", BrowserTab::new);
+    public static void register(NshView view, StartupTrace startup) {
+        view.registerComponent("govue/browser-tab", context -> new BrowserTab(context, startup));
     }
 
     private static native int urlPolicy(String address);
     private static native String browserUserAgent(String agent);
 
-    private BrowserTab(NshComponentContext context) {
+    private BrowserTab(NshComponentContext context, StartupTrace startup) {
         this.context = context;
+        this.startup = startup;
+        startup.mark("GoVue startup: browser component mount");
         container = new FrameLayout(context.getContext()) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
@@ -139,58 +142,64 @@ public final class BrowserTab implements NshComponent {
     @SuppressWarnings("deprecation")
     private void open(String url) {
         if (urlPolicy(url) != INTERNAL) return;
-        web = new WebView(context.getContext());
-        WebSettings settings = web.getSettings();
-        String agent = browserUserAgent(settings.getUserAgentString());
-        if (agent != null && !agent.isEmpty()) settings.setUserAgentString(agent);
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setTextZoom(100);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setSupportMultipleWindows(false);
-        settings.setGeolocationEnabled(false);
-        settings.setAllowFileAccess(false);
-        settings.setAllowFileAccessFromFileURLs(false);
-        settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            closeWebView();
-            failed = true;
-            emitError("Update Android System WebView to load this page.", true);
-            return;
+        try (var ignored = StartupTrace.section("GoVue startup: WebView create")) {
+            web = new WebView(context.getContext());
         }
-        WebViewCompat.addWebMessageListener(web, BRIDGE, ORIGINS, (view, message, origin, main, reply) -> {
-            if (view != web || !main || token == null || message.getType() != WebMessageCompat.TYPE_STRING
-                    || !address.equals(view.getUrl())) return;
-            String pageOrigin = allowedOrigin(origin);
-            if (pageOrigin.isEmpty() || !pageOrigin.equals(allowedOrigin(Uri.parse(address)))) return;
-            String data = message.getData();
-            if (data == null || data.length() > MAX_MESSAGE + token.length() + 1) return;
-            String prefix = token + ':';
-            if (!data.startsWith(prefix)) return;
-            String raw = data.substring(prefix.length());
-            if (FIRST_CONTENT.equals(raw)) {
-                contentPainted = true;
-                reportFirstPaint();
+        try (var ignored = StartupTrace.section("GoVue startup: WebView configure")) {
+            WebSettings settings = web.getSettings();
+            String agent = browserUserAgent(settings.getUserAgentString());
+            if (agent != null && !agent.isEmpty()) settings.setUserAgentString(agent);
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setTextZoom(100);
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setSupportMultipleWindows(false);
+            settings.setGeolocationEnabled(false);
+            settings.setAllowFileAccess(false);
+            settings.setAllowFileAccessFromFileURLs(false);
+            settings.setAllowUniversalAccessFromFileURLs(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                closeWebView();
+                failed = true;
+                emitError("Update Android System WebView to load this page.", true);
                 return;
             }
-            Map<String, Object> fields = new LinkedHashMap<>();
-            fields.put("document", document());
-            fields.put("origin", pageOrigin);
-            fields.put("raw", raw);
-            emit("pageMessage", fields);
-        });
-        web.setWebViewClient(new Client());
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onProgressChanged(WebView view, int progress) {
-                if (view == web) emit("progress", Collections.singletonMap("fraction", progress / 100.0));
-            }
-        });
-        installDocumentStart();
-        container.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        loading = true;
+            WebViewCompat.addWebMessageListener(web, BRIDGE, ORIGINS, (view, message, origin, main, reply) -> {
+                if (view != web || !main || token == null || message.getType() != WebMessageCompat.TYPE_STRING
+                        || !address.equals(view.getUrl())) return;
+                String pageOrigin = allowedOrigin(origin);
+                if (pageOrigin.isEmpty() || !pageOrigin.equals(allowedOrigin(Uri.parse(address)))) return;
+                String data = message.getData();
+                if (data == null || data.length() > MAX_MESSAGE + token.length() + 1) return;
+                String prefix = token + ':';
+                if (!data.startsWith(prefix)) return;
+                String raw = data.substring(prefix.length());
+                if (FIRST_CONTENT.equals(raw)) {
+                    if (active) startup.mark("GoVue startup: browser contentful paint");
+                    contentPainted = true;
+                    reportFirstPaint();
+                    return;
+                }
+                Map<String, Object> fields = new LinkedHashMap<>();
+                fields.put("document", document());
+                fields.put("origin", pageOrigin);
+                fields.put("raw", raw);
+                emit("pageMessage", fields);
+            });
+            web.setWebViewClient(new Client());
+            web.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onProgressChanged(WebView view, int progress) {
+                    if (view == web) emit("progress", Collections.singletonMap("fraction", progress / 100.0));
+                }
+            });
+            installDocumentStart();
+            container.addView(web, new FrameLayout.LayoutParams(-1, -1));
+            loading = true;
+        }
+        if (active) startup.mark("GoVue startup: browser load URL");
         web.loadUrl(url);
     }
 
@@ -265,6 +274,7 @@ public final class BrowserTab implements NshComponent {
     }
 
     private void emitReady() {
+        if (active) startup.mark("GoVue startup: browser bridge ready");
         if (active && "/watch".equals(Uri.parse(address).getPath())) {
             Trace.beginSection("GoVue browser: watch bridge ready");
             Trace.endSection();
@@ -281,6 +291,7 @@ public final class BrowserTab implements NshComponent {
             public void onComplete(long revision) {
                 if (current == web && active && revision == generation && !failed && !painted) {
                     painted = true;
+                    startup.mark("GoVue startup: browser visual state ready");
                     emit("painted", Collections.singletonMap("document", document()));
                 }
             }
@@ -288,6 +299,7 @@ public final class BrowserTab implements NshComponent {
     }
 
     private void emitError(String message, boolean terminated) {
+        if (active) startup.mark("GoVue startup: browser error");
         Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("message", message);
         fields.put("terminated", terminated);
@@ -310,6 +322,7 @@ public final class BrowserTab implements NshComponent {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             if (view != web) return;
+            if (active) startup.mark("GoVue startup: browser page started");
             token = null;
             bridgeReady = false;
             failed = false;
@@ -335,12 +348,16 @@ public final class BrowserTab implements NshComponent {
 
         @Override
         public void onPageCommitVisible(WebView view, String url) {
-            if (view == web && (url.equals(address) || url.equals(documentStartAddress))) bindDocument();
+            if (view == web && (url.equals(address) || url.equals(documentStartAddress))) {
+                if (active) startup.mark("GoVue startup: browser page commit visible");
+                bindDocument();
+            }
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
             if (view != web || failed || !(url.equals(address) || url.equals(documentStartAddress))) return;
+            if (active) startup.mark("GoVue startup: browser page finished");
             loading = false;
             bindDocument();
             emitNavigation();
