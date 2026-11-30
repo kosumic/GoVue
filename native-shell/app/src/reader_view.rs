@@ -132,9 +132,8 @@ impl ReaderView {
                     .absolute()
                     .top(move || px(top()))
                     // The retained browser paints behind the gesture area.
-                    // Cover it too, while keeping reader controls above it.
+                    // Extend the scroll viewport too; its content owns the inset.
                     .bottom(move || px(-bottom_inset.get()))
-                    .pb(move || px(bottom_inset.get()))
                     .left(move || px(left()))
                     .right(px(0.0))
                     .bg(move || p.background())
@@ -143,7 +142,7 @@ impl ReaderView {
                     .children(panel.audio.as_ref().map(|audio| audio.bar(p)))
                     .children(panel.playback_bar())
                     .child(panel.language_bar())
-                    .child(panel.lines())
+                    .child(panel.lines(bottom_inset))
             },
         )
     }
@@ -449,27 +448,35 @@ impl ReaderView {
         ))
     }
 
-    fn lines(&self) -> View {
+    fn lines(&self, bottom_inset: Memo<f32>) -> View {
         let first = self.clone();
         let second = self.clone();
         let documents = self.documents;
+        let comparison = computed(move || {
+            documents.with(|state| {
+                state
+                    .as_ref()
+                    .is_some_and(|state| state.document(1).is_some())
+            })
+        });
+        let primary_inset = computed(move || {
+            if comparison.get() {
+                0.0
+            } else {
+                bottom_inset.get()
+            }
+        });
         view()
             .flex_1()
             .min_h(px(0.0))
-            .child(first.pane(0))
+            .child(first.pane(0, primary_inset))
             .child(when(
-                move || {
-                    documents.with(|state| {
-                        state
-                            .as_ref()
-                            .is_some_and(|state| state.document(1).is_some())
-                    })
-                },
-                move || second.pane(1),
+                move || comparison.get(),
+                move || second.pane(1, bottom_inset),
             ))
     }
 
-    fn pane(&self, track: usize) -> View {
+    fn pane(&self, track: usize, bottom_inset: Memo<f32>) -> View {
         let p = self.palette;
         let documents = self.documents;
         let results = self.results;
@@ -651,6 +658,7 @@ impl ReaderView {
                     },
                 )
                 .element_ref(&list)
+                .content_padding_bottom(move || px(bottom_inset.get()))
                 .on_scroll_drag_start(move |_: &nsh_core::Point<Points>| follow.set(false))
                 .flex_1(),
             )

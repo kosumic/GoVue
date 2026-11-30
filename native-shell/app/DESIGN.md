@@ -31,10 +31,19 @@ Android first and then iOS when an Apple build host is available.
 
 ## Transcript safe area
 
-The transcript's opaque surface covers the bottom gesture area occupied by the
-retained browser. Its content keeps the existing safe-area padding. Fullscreen
-and PiP use their existing zero inset. Insets follow layout directly, including
-rotation; this correction adds no animated transition or motion token.
+The transcript's opaque surface and lower scroll viewport cover the bottom
+gesture area occupied by the retained browser. Safe-area space belongs to the
+list's scrollable content, so the viewport has no fixed empty band cutting off
+captions above the gesture bar. Only the lowest language pane receives that
+content padding. Fullscreen and PiP use their existing zero inset. Insets follow
+layout directly, including rotation; this correction adds no animated transition
+or motion token.
+
+Verify a mid-caption scroll position at the physical bottom edge as well as the
+final caption. The lower list's viewport reaches the window bottom; its safe
+padding scrolls with the final row.
+The user confirmed the corrected bottom edge on the physical Pixel 9 Pro after
+installing the updated release.
 
 Verified the ARM64 release on the connected Pixel 9 Pro on 2026-11-30.
 The dark loading and loaded surfaces cover the gesture area. Both languages
