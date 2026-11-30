@@ -48,8 +48,8 @@ Only dependency review outside PRs and dependency submission outside `master`
 may be skipped successfully.
 
 The app version lives in `package.json`. Both hosts read that version during the
-build, and the release workflow validates the Android package and iOS bundle
-metadata against it. Use `npm version patch --no-git-tag-version`
+build, and the platform build workflows validate the Android package and iOS
+bundle metadata against it. Use `npm version patch --no-git-tag-version`
 (or `minor`, `major`, or an explicit version) to update the package and lockfile.
 
 The manual `Build Android APK` workflow follows Whip's release build workflow.
@@ -61,8 +61,9 @@ uploads
 creates or updates the GitHub Release for that tag and replaces its APK/checksum
 assets. New tags point to the workflow's selected commit.
 
-After Android succeeds, the workflow compiles an unsigned arm64 iOS release app
-on Apple Silicon. The
+The separate manual `Build iOS app` workflow (`build-ios.yml`) compiles an
+unsigned arm64 iOS release app on Apple Silicon from the selected branch or tag.
+It runs independently of the APK workflow. The
 `govue-ios-unsigned-compile-only` artifact contains the app ZIP for compile
 validation; it requires signing before installation on a device. The manual
 workflow retains its artifacts for 14 days, while ordinary CI retains them for

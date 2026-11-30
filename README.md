@@ -359,7 +359,9 @@ are tracked under [native-shell](native-shell/).
 
 The app version comes from `package.json`. Bump it with
 `npm version patch --no-git-tag-version` or pass the desired version.
-The release workflow compares the tag and each packaged version.
+The Android release workflow compares the tag and packaged version. The separate
+manual `Build iOS app` workflow compiles an unsigned device app and validates its
+bundle version.
 
 ### Validation
 
