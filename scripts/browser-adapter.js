@@ -98,14 +98,61 @@
   document.addEventListener('visibilitychange', () => schedulePreparation(true));
   new MutationObserver(() => schedulePreparation()).observe(document, { subtree: true, childList: true });
   window.__govueBrowser = {
-    observeFirstContent(callback) {
-      if (!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('paint')) return;
+    observeFirstContent(callback, report = () => {}) {
+      if (!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('paint')) {
+        report('paint-unsupported');
+        return;
+      }
+      report('paint-supported');
       const observer = new PerformanceObserver((entries) => {
-        if (!entries.getEntriesByName('first-contentful-paint').length) return;
+        report('paint-observer-delivered');
+        const firstPaint = entries.getEntriesByName('first-paint')[0];
+        if (firstPaint) report('paint-first-ms', firstPaint.startTime);
+        const paint = entries.getEntriesByName('first-contentful-paint')[0];
+        if (!paint) return;
         observer.disconnect();
+        report('paint-fcp-ms', paint.startTime);
         callback();
       });
       observer.observe({ type: 'paint', buffered: true });
+      report('paint-observer-installed');
+    },
+    traceStartup(report) {
+      const snapshot = () => {
+        const navigation = performance.getEntriesByType('navigation')[0];
+        if (!navigation) { report('navigation-timing-unavailable'); return; }
+        if (navigation.nextHopProtocol === 'h3') report('protocol-h3');
+        if (navigation.nextHopProtocol === 'h2') report('protocol-h2');
+        if (navigation.nextHopProtocol === 'http/1.1') report('protocol-http1');
+        for (const [name, value] of Object.entries({
+          'fetch-start-ms': navigation.fetchStart,
+          'dns-ms': navigation.domainLookupEnd - navigation.domainLookupStart,
+          'connect-ms': navigation.connectEnd - navigation.connectStart,
+          'tls-ms': navigation.secureConnectionStart > 0 ? navigation.connectEnd - navigation.secureConnectionStart : 0,
+          'request-start-ms': navigation.requestStart,
+          'response-start-ms': navigation.responseStart,
+          'response-end-ms': navigation.responseEnd,
+          'dom-interactive-ms': navigation.domInteractive,
+          'dom-content-loaded-ms': navigation.domContentLoadedEventEnd,
+          'load-end-ms': navigation.loadEventEnd,
+        })) {
+          if (Number.isFinite(value) && value > 0 && value <= 120000) report(name, value);
+        }
+      };
+      const ready = () => {
+        if (document.readyState === 'interactive') report('document-interactive');
+        if (document.readyState === 'complete') report('document-complete');
+        snapshot();
+      };
+      ready();
+      if (document.readyState !== 'complete') {
+        document.addEventListener('readystatechange', ready);
+        window.addEventListener('load', () => {
+          document.removeEventListener('readystatechange', ready);
+          setTimeout(snapshot, 0); // loadEventEnd is populated after load handlers finish.
+        }, { once: true });
+      }
+      requestAnimationFrame(() => { report('page-animation-frame'); snapshot(); });
     },
     setBottomInset(bottom) {
       if (!Number.isFinite(bottom) || bottom < 0 || bottom > 200) return;

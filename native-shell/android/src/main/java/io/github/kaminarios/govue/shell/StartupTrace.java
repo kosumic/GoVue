@@ -24,10 +24,22 @@ public final class StartupTrace {
     }
 
     /** Records each milestone at most once, and stops after launch completes. */
-    public void mark(String name) {
+    public synchronized void mark(String name) {
         if (finished || !milestones.add(name)) return;
         Trace.beginSection(name);
         Trace.endSection();
+    }
+
+    /** Enables page diagnostics only during an active recorder's startup capture. */
+    public synchronized boolean isRecording() {
+        return !finished && Build.VERSION.SDK_INT >= 29 && Trace.isEnabled();
+    }
+
+    /** Page timing values are bounded and recorded once as microseconds. */
+    public synchronized void timing(String name, double milliseconds) {
+        if (!isRecording() || !Double.isFinite(milliseconds) || milliseconds <= 0
+                || milliseconds > 120_000 || !milestones.add(name)) return;
+        if (Build.VERSION.SDK_INT >= 29) Trace.setCounter(name, Math.round(milliseconds * 1000));
     }
 
     public void finish() {
@@ -38,7 +50,7 @@ public final class StartupTrace {
         end("GoVue startup: destroyed before content");
     }
 
-    private void end(String name) {
+    private synchronized void end(String name) {
         if (finished) return;
         mark(name);
         finished = true;

@@ -27,8 +27,8 @@ produces an unsigned APK. Set `GOVUE_PREVIEW=1` for a debug-signed release APK
 with the separate `io.github.kaminarios.govue.nsh` identity.
 
 Android release builds expose fixed `GoVue startup:` Perfetto sections for
-Activity setup, host services, Native Shell initialization, the Rust root and workspace,
-and WebView construction and configuration. One-time milestones follow the
+Activity setup, host services, Native Shell initialization, the Rust root and
+workspace, and WebView construction and configuration. One-time milestones follow the
 active browser through bridge readiness, contentful paint, visual-state
 confirmation, and launch-cover removal. The asynchronous
 `GoVue startup: activity to content drawn` span ends after the first draw with
@@ -37,6 +37,30 @@ screen can complete launch too; look for `GoVue startup: browser error`.
 Activity destruction before completion closes the span with a distinct marker.
 The span starts at `onCreate`, so use Android's system startup metrics in the
 same recording to include process creation before that point.
+
+An authenticated contentful-paint notification or the page-finished callback
+requests a native visual-state callback. The cover is removed only after that
+callback confirms the current WebView and document generation.
+Concurrent readiness signals share one pending visual-state request, which is
+discarded on navigation. Where supported, the WebView profile receives HTTP/3
+hints for the fixed YouTube origins to reduce connection setup latency.
+
+Detailed browser markers separate the main-resource request, navigation progress,
+bridge submission, renderer-side script execution, paint-observer support,
+observer installation and delivery, page animation frames, and the selected
+readiness path. `cover waiting for contentful paint` followed by
+`readiness from page finished` identifies the page-load fallback. Bridge script
+markers are recorded when their authenticated messages reach the native host.
+
+When a recorder is active, the page also supplies Navigation Timing counters.
+Counters ending in `us` contain microseconds: fetch/request/response/DOM/load/paint
+times are relative to the page's navigation origin; DNS/connect/TLS counters are
+durations. Their trace position is when native receives the measurement, not when
+the measured page event happened. Zero or unavailable measurements are omitted.
+Only fixed event names and finite, bounded numeric values are accepted after the
+normal main-frame, native-origin, current-document, and token checks. Page
+diagnostic recording stops at startup completion; no URLs or resource names are
+recorded.
 
 To record a cold launch on a connected Android 10+ device, install the ARM64
 release APK, then run these commands in `nix develop path:.` from the repo root.

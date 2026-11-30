@@ -46,6 +46,37 @@ public final class BrowserTab implements NshComponent {
             "https://m.youtube.com", "https://music.youtube.com")));
     private static final String BRIDGE = "GoVueAndroidPage";
     private static final String FIRST_CONTENT = "first-contentful-paint";
+    private static final String STARTUP_MESSAGE = "startup:";
+    private static final Map<String, String> STARTUP_MARKS = Map.ofEntries(
+            Map.entry("bridge-begin", "GoVue startup: page bridge script begin"),
+            Map.entry("bridge-end", "GoVue startup: page bridge script end"),
+            Map.entry("configuration-begin", "GoVue startup: page configuration begin"),
+            Map.entry("configuration-end", "GoVue startup: page configuration end"),
+            Map.entry("paint-supported", "GoVue startup: paint observer supported"),
+            Map.entry("paint-unsupported", "GoVue startup: paint observer unsupported"),
+            Map.entry("paint-observer-installed", "GoVue startup: paint observer installed"),
+            Map.entry("paint-observer-delivered", "GoVue startup: paint observer delivered"),
+            Map.entry("navigation-timing-unavailable", "GoVue startup: navigation timing unavailable"),
+            Map.entry("diagnostics-error", "GoVue startup: page diagnostics failed"),
+            Map.entry("document-interactive", "GoVue startup: page document interactive"),
+            Map.entry("document-complete", "GoVue startup: page document complete"),
+            Map.entry("page-animation-frame", "GoVue startup: page animation frame"),
+            Map.entry("protocol-h3", "GoVue startup: navigation protocol HTTP3"),
+            Map.entry("protocol-h2", "GoVue startup: navigation protocol HTTP2"),
+            Map.entry("protocol-http1", "GoVue startup: navigation protocol HTTP1"));
+    private static final Map<String, String> STARTUP_TIMINGS = Map.ofEntries(
+            Map.entry("fetch-start-ms", "GoVue startup: page fetch start us"),
+            Map.entry("dns-ms", "GoVue startup: page DNS duration us"),
+            Map.entry("connect-ms", "GoVue startup: page connect duration us"),
+            Map.entry("tls-ms", "GoVue startup: page TLS duration us"),
+            Map.entry("request-start-ms", "GoVue startup: page request start us"),
+            Map.entry("response-start-ms", "GoVue startup: page response start us"),
+            Map.entry("response-end-ms", "GoVue startup: page response end us"),
+            Map.entry("dom-interactive-ms", "GoVue startup: page DOM interactive us"),
+            Map.entry("dom-content-loaded-ms", "GoVue startup: page DOM content loaded us"),
+            Map.entry("load-end-ms", "GoVue startup: page load end us"),
+            Map.entry("paint-first-ms", "GoVue startup: page first paint us"),
+            Map.entry("paint-fcp-ms", "GoVue startup: page contentful paint us"));
     private static final int INTERNAL = 1;
     private static final int EXTERNAL = 2;
     private static final int MAX_MESSAGE = 8_100_000;
@@ -68,6 +99,7 @@ public final class BrowserTab implements NshComponent {
     private boolean failed;
     private boolean contentPainted;
     private boolean painted;
+    private long visualGeneration = -1;
     private CancellationSignal prefetch;
     private String prefetchedAddress;
 
@@ -146,6 +178,7 @@ public final class BrowserTab implements NshComponent {
             web = new WebView(context.getContext());
         }
         try (var ignored = StartupTrace.section("GoVue startup: WebView configure")) {
+            preferHttp3();
             WebSettings settings = web.getSettings();
             String agent = browserUserAgent(settings.getUserAgentString());
             if (agent != null && !agent.isEmpty()) settings.setUserAgentString(agent);
@@ -176,6 +209,10 @@ public final class BrowserTab implements NshComponent {
                 String prefix = token + ':';
                 if (!data.startsWith(prefix)) return;
                 String raw = data.substring(prefix.length());
+                if (raw.startsWith(STARTUP_MESSAGE)) {
+                    recordStartup(raw.substring(STARTUP_MESSAGE.length()));
+                    return;
+                }
                 if (FIRST_CONTENT.equals(raw)) {
                     if (active) startup.mark("GoVue startup: browser contentful paint");
                     contentPainted = true;
@@ -188,11 +225,24 @@ public final class BrowserTab implements NshComponent {
                 fields.put("raw", raw);
                 emit("pageMessage", fields);
             });
-            web.setWebViewClient(new Client());
+            web.setWebViewClient(startup.isRecording() ? new Client() {
+                @Override
+                public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    if (request.isForMainFrame()) startup.mark("GoVue startup: main resource request dispatched");
+                    return null;
+                }
+            } : new Client());
             web.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onProgressChanged(WebView view, int progress) {
-                    if (view == web) emit("progress", Collections.singletonMap("fraction", progress / 100.0));
+                    if (view != web) return;
+                    if (active) {
+                        if (progress >= 25) startup.mark("GoVue startup: browser progress 25");
+                        if (progress >= 50) startup.mark("GoVue startup: browser progress 50");
+                        if (progress >= 75) startup.mark("GoVue startup: browser progress 75");
+                        if (progress == 100) startup.mark("GoVue startup: browser progress 100");
+                    }
+                    emit("progress", Collections.singletonMap("fraction", progress / 100.0));
                 }
             });
             installDocumentStart();
@@ -200,13 +250,47 @@ public final class BrowserTab implements NshComponent {
             loading = true;
         }
         if (active) startup.mark("GoVue startup: browser load URL");
-        web.loadUrl(url);
+        try (var ignored = StartupTrace.section("GoVue startup: WebView load URL dispatch")) {
+            web.loadUrl(url);
+        }
     }
 
     private void installDocumentStart() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            startup.mark("GoVue startup: document start injection unsupported");
+            return;
+        }
         if (documentStart != null) documentStart.remove();
         documentStart = WebViewCompat.addDocumentStartJavaScript(web, bootstrap + '\n' + configuration, ORIGINS);
+        startup.mark("GoVue startup: document start script registered");
+    }
+
+    @OptIn(markerClass = Profile.ExperimentalAddQuicHints.class)
+    private void preferHttp3() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+                || !WebViewFeature.isFeatureSupported(WebViewFeature.ADD_QUIC_HINTS_V1)) {
+            startup.mark("GoVue startup: HTTP3 hint unsupported");
+            return;
+        }
+        try (var ignored = StartupTrace.section("GoVue startup: HTTP3 connection hint")) {
+            WebViewCompat.getProfile(web).addQuicHints(ORIGINS);
+        }
+    }
+
+    private void recordStartup(String raw) {
+        if (!active || !startup.isRecording() || raw.length() > 256) return;
+        try {
+            JSONObject event = new JSONObject(raw);
+            String name = event.optString("name");
+            String marker = STARTUP_MARKS.get(name);
+            if (marker != null) startup.mark(marker);
+            String timing = STARTUP_TIMINGS.get(name);
+            if (timing != null && event.opt("value") instanceof Number value) {
+                startup.timing(timing, value.doubleValue());
+            }
+        } catch (org.json.JSONException ignored) {
+            // Page diagnostics use only fixed labels and bounded numeric values.
+        }
     }
 
     private static String allowedOrigin(Uri url) {
@@ -225,21 +309,33 @@ public final class BrowserTab implements NshComponent {
         token = UUID.randomUUID().toString();
         String binding = token;
         String quotedToken = JSONObject.quote(token);
+        boolean recording = startup.isRecording();
+        String tracing = recording
+                ? "const reported=new Set();const trace=(name,value)=>{if(reported.has(name))return;"
+                    + "reported.add(name);endpoint.postMessage(token+':startup:'+JSON.stringify({name,value}));};"
+                : "const trace=()=>{};";
         String firstPaintObserver = painted ? "" : "window.__govueBrowser?.observeFirstContent?.(() => "
-                + "endpoint.postMessage(token + ':" + FIRST_CONTENT + "'));";
+                + "endpoint.postMessage(token + ':" + FIRST_CONTENT + "'), trace);";
+        startup.mark("GoVue startup: bridge evaluation submitted");
         // A message queued by a replaced document carries that document's token.
         web.evaluateJavascript("(() => { if(location.href !== " + JSONObject.quote(address) + ") return false;"
                 + " const token = " + quotedToken + ";"
                 + " const endpoint = window." + BRIDGE + ";"
                 + " if (!endpoint) return false;"
+                + tracing + "trace('bridge-begin');"
                 + " window.__govuePageTransport = {"
                 + " postMessage: raw => endpoint.postMessage(token + ':' + raw),"
-                + " matches: stamp => stamp === token };\n" + pageBridge + '\n' + configuration + '\n'
+                + " matches: stamp => stamp === token };\n" + pageBridge
+                + "\ntrace('bridge-end');trace('configuration-begin');\n" + configuration
+                + "\ntrace('configuration-end');\n"
                 + "window.__govueBrowser?.setDocumentGeneration(" + generation + ");" + visibilityScript()
                 + firstPaintObserver
+                + (recording ? "try{window.__govueBrowser?.traceStartup?.(trace);}catch{trace('diagnostics-error');}" : "")
                 + " return true; })();", result -> {
                     if (!binding.equals(token)) return;
                     bridgeReady = "true".equals(result);
+                    startup.mark(bridgeReady ? "GoVue startup: bridge evaluation completed"
+                            : "GoVue startup: bridge evaluation rejected");
                     if (bridgeReady) emitReady();
                     else token = null;
                 });
@@ -283,12 +379,25 @@ public final class BrowserTab implements NshComponent {
     }
 
     private void reportFirstPaint() {
-        if (!active || (loading && !contentPainted) || failed || painted) return;
+        if (!active || failed || painted) return;
+        if (loading && !contentPainted) {
+            startup.mark("GoVue startup: cover waiting for contentful paint");
+            return;
+        }
         WebView current = web;
+        if (visualGeneration == generation) {
+            startup.mark("GoVue startup: visual state already pending");
+            return;
+        }
+        startup.mark(contentPainted ? "GoVue startup: readiness from contentful paint"
+                : "GoVue startup: readiness from page finished");
+        visualGeneration = generation;
+        startup.mark("GoVue startup: visual state requested");
         // Confirm the queued frame before removing the launch cover, even with resources still loading.
         current.postVisualStateCallback(generation, new WebView.VisualStateCallback() {
             @Override
             public void onComplete(long revision) {
+                if (current == web && revision == visualGeneration) visualGeneration = -1;
                 if (current == web && active && revision == generation && !failed && !painted) {
                     painted = true;
                     startup.mark("GoVue startup: browser visual state ready");
@@ -306,7 +415,7 @@ public final class BrowserTab implements NshComponent {
         emit("error", fields);
     }
 
-    private final class Client extends WebViewClient {
+    private class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (view != web) return true;
@@ -328,6 +437,7 @@ public final class BrowserTab implements NshComponent {
             failed = false;
             loading = true;
             contentPainted = false;
+            visualGeneration = -1;
             documentStartAddress = url;
             updateAddress(url);
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
@@ -468,6 +578,7 @@ public final class BrowserTab implements NshComponent {
         web = null;
         token = null;
         bridgeReady = false;
+        visualGeneration = -1;
         documentStart = null;
         container.removeView(previous);
         previous.destroy();
