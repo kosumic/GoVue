@@ -26,6 +26,9 @@ Android distribution signing key through `GOVUE_ANDROID_KEYSTORE`,
 produces an unsigned APK. Set `GOVUE_PREVIEW=1` for a debug-signed release APK
 with the separate `io.github.kaminarios.govue.nsh` identity.
 
+The page bundler preserves identical generated files so unchanged builds reuse
+the Rust artifacts. Source changes still require a native link.
+
 Android release builds expose fixed `GoVue startup:` Perfetto sections for
 Activity setup, host services, Native Shell initialization, the Rust root and
 workspace, and WebView construction and configuration. One-time milestones follow the
@@ -86,6 +89,39 @@ does not appear within 15 seconds. For a warm resume, send the app Home and
 relaunch without force-stopping; an existing Activity does not repeat the
 creation-to-content span. No URLs, page contents, tokens, or user data are
 included in GoVue's labels. The Rust sections are no-ops on iOS.
+
+For repeated emulator measurements, build a preview release with `npm run android`,
+boot an unlocked dedicated emulator, and run this from the repository root in the
+Nix shell:
+
+```sh
+npm run profile:startup -- --serial=emulator-5554 \
+  --apk=native-shell/android/build/outputs/apk/release/GoVueNativeShell-release.apk \
+  --label=baseline --runs=8 --processor=/path/to/trace_processor_shell
+```
+
+The runner accepts emulator serials only, installs the APK, verifies its installed
+SHA-256, performs two warmups, and force-stops the preview app before each capture.
+It saves traces, settled screenshots, phase timings, environment metadata, rejected
+attempts, and medians under `.cache/startup/emulator/LABEL/`. Use a new label for
+every batch. An isolated
+`io.github.kaminarios.govue.startuptrace` build is also supported with `--package`;
+`--adb-port` selects a private ADB server. The processor defaults to
+`.cache/trace_processor_shell` or `GOVUE_TRACE_PROCESSOR`.
+
+By default the runner preserves browser data and measures a cold process with warm
+storage caches. `--fresh=true` clears only the selected preview/test package before
+each measured launch, including its login. Captures with browser errors, Activity
+pauses, repeated creation, no browser navigation, or no content draw within 12
+seconds are rejected and retained for inspection. Inspect screenshots and trace
+phases as well as medians.
+Run the original APK again after each candidate to detect cache or network drift,
+and avoid builds during capture. Record emulator ABI, WebView version, and graphics
+mode when comparing results; ARM translation and software rendering do not predict
+physical-device launch times.
+
+See the [emulator investigation results](../docs/android-startup-investigation.md)
+for measured experiments and the cache/network variation found in control runs.
 
 On Apple Silicon with Xcode, build the iPhone or iPad simulator release with
 the same standalone page-bundler dependencies.
