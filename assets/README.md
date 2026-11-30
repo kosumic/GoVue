@@ -4,8 +4,15 @@
 background, based on the supplied artwork. The play triangle is black and
 all enclosed negative space is transparent.
 
-Both Native Shell release scripts package `icon.png`. Android uses it for the
-launcher and splash screen. The iOS bundle includes it as `AppIcon.png`.
+Both Native Shell release scripts package `icon.png`. The iOS bundle includes it
+unchanged as `AppIcon.png`. Android's splash also uses the original image.
+
+Android's launcher uses adaptive icon resources with a white background and the
+same transparent artwork. An 18/108 foreground inset maps the original canvas to
+the adaptive icon's visible viewport, preserving the iOS logo proportions without
+the launcher's extra legacy-icon padding. Android 13+ also uses that foreground
+for themed icons. Launcher sizing changes belong in these Android resources;
+keep the shared artwork unchanged when iOS already looks correct.
 
 The built-in imagegen tool edited the supplied artwork with this prompt:
 

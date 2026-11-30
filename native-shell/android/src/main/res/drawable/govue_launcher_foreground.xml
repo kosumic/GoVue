@@ -1,0 +1,5 @@
+<!-- Center the original canvas in the 72dp viewport of a 108dp adaptive layer.
+     Its existing transparent margins supply the same logo proportions as iOS. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/govue_icon"
+    android:inset="16.666667%" />

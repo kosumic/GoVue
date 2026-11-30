@@ -21,7 +21,8 @@
     </queries>
     <application
         android:label="GoVue"
-        android:icon="@drawable/govue_icon"
+        android:icon="@mipmap/govue_launcher"
+        android:roundIcon="@mipmap/govue_launcher"
         android:networkSecurityConfig="@xml/govue_network_security"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
