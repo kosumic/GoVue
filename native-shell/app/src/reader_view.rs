@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use govue_shell_runtime::{ReaderResults, ReaderSnapshot, TranscriptReader, WatchPlayback};
-use nsh_core::{Checked, Dialog, DialogButton, DialogButtonStyle};
+use nsh_core::{AlertDialogRequest, Checked, DialogButton, DialogButtonStyle};
 use nsh_core::{
     element::{dialog, input},
     prelude::*,
-    share::ShareRequest,
 };
+use nsh_extra::share::{ShareRequest, show as share};
 
 use crate::chat_transcript_audio::TranscriptAudio;
 use crate::reader_clock::ReaderClock;
@@ -704,7 +704,7 @@ impl ReaderView {
                     "Refresh the transcript and try again.".into(),
                 ),
             };
-            let _ = dialog(Dialog {
+            let _ = dialog(AlertDialogRequest {
                 input: None,
                 id: 0,
                 title: Some(title),

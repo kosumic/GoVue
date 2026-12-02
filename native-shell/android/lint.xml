@@ -2,16 +2,16 @@
 <lint>
     <!-- GoVue has one Activity. The pinned host also includes two standalone launchers. -->
     <issue id="GestureBackNavigation">
-        <ignore regexp="nsh-platform-android(-0\.7\.2)?/java/com/longbridge/nsh/(AppActivity|DevActivity)\.java" />
-        <!-- NSH 0.7.2 registers OnBackInvokedCallback on API 33+; onBackPressed is its legacy fallback. -->
-        <ignore regexp="nsh-platform-android(-0\.7\.2)?/java/com/longbridge/nsh/ModalHost\.java" />
+        <ignore regexp="nsh-platform-android(-0\.8\.0)?/java/com/longbridge/nsh/(AppActivity|DevActivity)\.java" />
+        <!-- NSH 0.8.0 registers OnBackInvokedCallback on API 33+; onBackPressed is its legacy fallback. -->
+        <ignore regexp="nsh-platform-android(-0\.8\.0)?/java/com/longbridge/nsh/ModalHost\.java" />
     </issue>
-    <!-- NSH 0.7.2 creates the magnifier only on API 28+ and dismisses it only when non-null. -->
+    <!-- NSH 0.8.0 creates the magnifier only on API 28+ and dismisses it only when non-null. -->
     <issue id="NewApi">
-        <ignore regexp="nsh-platform-android(-0\.7\.2)?/java/com/longbridge/nsh/SelectableView\.java" />
+        <ignore regexp="nsh-platform-android(-0\.8\.0)?/java/com/longbridge/nsh/SelectableView\.java" />
     </issue>
     <!-- These host widgets use the platform theme. -->
     <issue id="AppCompatCustomView">
-        <ignore regexp="nsh-platform-android(-0\.7\.2)?/java/com/longbridge/nsh/(DateTimePickerComponent|InputBox)\.java" />
+        <ignore regexp="nsh-platform-android(-0\.8\.0)?/java/com/longbridge/nsh/InputBox\.java" />
     </issue>
 </lint>

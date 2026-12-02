@@ -1,11 +1,8 @@
 use std::time::Duration;
 
 use govue_shell_runtime::{Core, CoreError};
-use nsh_core::{
-    auth_session::{AuthSessionOutcome, AuthSessionRequest},
-    element::{close_auth_session, open_auth_session},
-    prelude::*,
-};
+use nsh_core::prelude::*;
+use nsh_oauth2::{AuthSessionOutcome, AuthSessionRequest, close_auth_session, open_auth_session};
 use serde_json::{Value, json};
 use url::Url;
 
@@ -220,9 +217,12 @@ impl ProviderJobs {
             ));
         }
         let current = self.epoch;
-        let session = open_auth_session(AuthSessionRequest::new(url.to_string(), "govue"));
+        let request = AuthSessionRequest::new(url.to_string(), "govue");
         spawn(async move {
-            let result = session.await;
+            if current.get_untracked() != epoch {
+                return;
+            }
+            let result = open_auth_session(request).await;
             if current.get_untracked() == epoch
                 && !matches!(result, Ok(AuthSessionOutcome::Completed(url)) if url == expected)
             {

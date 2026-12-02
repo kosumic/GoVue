@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use nsh_core::{
-    AccessibilityActionDef, Checked, Dialog, DialogButton, DialogButtonStyle, PressEvent,
+    AccessibilityActionDef, AlertDialogRequest, Checked, DialogButton, DialogButtonStyle,
+    PressEvent,
     element::{ClaimRequest, ResponderEvent, TouchClaim, dialog},
     prelude::*,
 };
@@ -125,7 +126,7 @@ pub fn queue_sheet(
                             }
                             let clear = clear.clone();
                             spawn(async move {
-                                if dialog(Dialog {
+                                if dialog(AlertDialogRequest {
                                     input: None,
                                     id: 0,
                                     title: Some("Clear queue?".into()),

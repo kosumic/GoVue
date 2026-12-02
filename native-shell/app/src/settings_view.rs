@@ -3,7 +3,7 @@ use std::rc::Rc;
 use govue_shell_runtime::{CaptionStyle, Core};
 use nsh_core::element::{dialog, pick_files};
 use nsh_core::{
-    Dialog, DialogButton, DialogButtonStyle,
+    AlertDialogRequest, DialogButton, DialogButtonStyle,
     file_dialog::FileFilter,
     picker::{FilePickRequest, PickedStatus},
     prelude::*,
@@ -440,7 +440,7 @@ impl SettingsView {
             alert("Could not read this settings backup.".into()).await;
             return;
         };
-        let action = dialog(Dialog {
+        let action = dialog(AlertDialogRequest {
             input: None,
             id: 0,
             title: Some("Import settings?".into()),
@@ -502,7 +502,7 @@ impl SettingsView {
                     .child(ui::icon_button(p, RESET, "Reset extensions", move || {
                         let reset = reset.clone();
                         spawn(async move {
-                            let action = dialog(Dialog {
+                            let action = dialog(AlertDialogRequest {
                                 input: None,
                                 id: 0,
                                 title: Some("Reset extensions?".into()),

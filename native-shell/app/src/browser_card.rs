@@ -1,5 +1,6 @@
 use govue_shell_runtime::Core;
-use nsh_core::{element::share, prelude::*, share::ShareRequest};
+use nsh_core::prelude::*;
+use nsh_extra::share::{ShareRequest, show as share};
 use serde_json::Value;
 
 use crate::{

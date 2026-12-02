@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use govue_shell_runtime::{Core, WatchPlayback, WatchVideo};
 use nsh_core::{
-    Dialog, DialogButton, DialogButtonStyle, PointerEvents,
+    AlertDialogRequest, DialogButton, DialogButtonStyle, PointerEvents,
     element::{NativeEvent, dialog},
     prelude::*,
 };
@@ -321,7 +321,7 @@ impl Downloads {
         let title = title.to_owned();
         self.owner.run(|| {
             spawn(async move {
-                let answer = dialog(Dialog {
+                let answer = dialog(AlertDialogRequest {
                     input: None,
                     id: 0,
                     title: Some(title),
@@ -399,9 +399,10 @@ impl Downloads {
                             .and_then(|uri| url::Url::parse(uri).ok())
                             .and_then(|uri| uri.to_file_path().ok());
                         if let Some(path) = path {
-                            let request =
-                                nsh_core::share::ShareRequest::new().title(title).file(path);
-                            if let Err(error) = nsh_core::element::share(request).await {
+                            let request = nsh_extra::share::ShareRequest::new()
+                                .title(title)
+                                .file(path);
+                            if let Err(error) = nsh_extra::share::show(request).await {
                                 alert(error.message).await;
                             }
                         }
@@ -437,7 +438,7 @@ impl Downloads {
 }
 
 pub async fn alert(message: String) {
-    let _ = dialog(Dialog {
+    let _ = dialog(AlertDialogRequest {
         input: None,
         id: 0,
         title: Some("GoVue".into()),

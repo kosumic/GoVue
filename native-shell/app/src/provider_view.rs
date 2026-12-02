@@ -1,9 +1,9 @@
 use nsh_core::{
     KeyboardTaps,
-    element::{Input, clipboard_string, input, share, share_available},
+    element::{Input, clipboard_string, input},
     prelude::*,
-    share::ShareRequest,
 };
+use nsh_extra::share::{ShareRequest, available as share_available, show as share};
 use serde_json::{Value, json};
 
 use crate::chat::Chat;

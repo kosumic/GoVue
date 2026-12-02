@@ -1,0 +1,10 @@
+--- a/com/longbridge/nsh/TextLayouts.java
++++ b/com/longbridge/nsh/TextLayouts.java
+@@ -506,5 +506,6 @@
+     static Layout geometry(Layout l) {
+-        if (l == null || !(l.getText() instanceof PrecomputedText)) return l;
++        if (android.os.Build.VERSION.SDK_INT < 28 || l == null
++                || !(l.getText() instanceof PrecomputedText)) return l;
+         Spanned text = (Spanned) l.getText();
+         Owner[] owner = text.getSpans(0, text.length(), Owner.class);
+         return owner.length == 0 || owner[0].prepared == null ? l : owner[0].prepared.geometry(l);

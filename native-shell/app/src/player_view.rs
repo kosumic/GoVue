@@ -6,7 +6,7 @@ use govue_shell_runtime::{
     WatchSubtitles,
 };
 use nsh_core::{
-    Dialog, DialogButton, DialogButtonStyle, PointerEvents, PressEvent,
+    AlertDialogRequest, DialogButton, DialogButtonStyle, PointerEvents, PressEvent,
     canvas::LineCap,
     element::{Animation, dialog},
     prelude::*,
@@ -32,8 +32,7 @@ use crate::{settings_view::Preferences, subtitle_style::subtitle_style};
 const CC: &str = "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm6 5a2 2 0 1 0 0 4m8-4a2 2 0 1 0 0 4";
 const TRANSCRIPT: &str =
     "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 0v6h6M8 13h8m-8 4h8";
-const SPARKLES: &str =
-    "m9.9 2 1.9 5.8L18 10l-6.2 2.1-1.9 5.9-2-5.9L2 10l5.9-2.2z";
+const SPARKLES: &str = "m9.9 2 1.9 5.8L18 10l-6.2 2.1-1.9 5.9-2-5.9L2 10l5.9-2.2z";
 const PAUSE: &str = "M8 4h2v16H8zM15 4h2v16h-2z";
 const BACK: &str = "m12 19-7-7 7-7M5 12h14";
 const COLLAPSE: &str = "m6 9 6 6 6-6";
@@ -1260,7 +1259,7 @@ impl PlayerControls {
             Ok(()) => write.update(settings),
             Err(message) => {
                 spawn(async move {
-                    dialog(Dialog {
+                    dialog(AlertDialogRequest {
                         input: None,
                         id: 0,
                         title: Some("Could not change playback".into()),

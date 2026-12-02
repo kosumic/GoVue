@@ -1,10 +1,10 @@
 use govue_shell_runtime::{Chapter, WatchPlayback};
 use nsh_core::{
     PointerEvents, ResizeMode,
-    element::{ImageSrc, set_clipboard, share},
+    element::{ImageSrc, set_clipboard},
     prelude::*,
-    share::ShareRequest,
 };
+use nsh_extra::share::{ShareRequest, show as share};
 
 use crate::{
     reader_view::timestamp,

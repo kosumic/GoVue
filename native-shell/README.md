@@ -3,15 +3,21 @@
 The shared Rust UI lives in `app/`. The `runtime/` crate connects it to
 `govue-core` and the Android and iOS hosts.
 
-The shared controls use `nsh-longbridge` on NSH 0.7.2. Keep app-specific
+The shared controls use `nsh-longbridge` on NSH 0.8.0. Keep app-specific
 composition in `app/src/ui.rs`; its theme tokens also supply the existing
 `Palette`. See [the control design notes](app/DESIGN.md) for interaction,
 touch targets, and motion. Both hosts register the same component library.
+Sign-in sessions use `nsh-oauth2`, sharing uses `nsh-extra`'s `share` feature,
+and system switches use `nsh-system-controls`. Both hosts register these modules;
+the Android release script also packages the system controls' Java library.
 
 Build the standalone Android app with GoVue's Nix Android toolchain and Gradle
 9.4.1. Cargo supplies the Android host Java sources from the locked Native Shell
 package. Set `NSH_SOURCE` to build against a compatible local checkout, or
 `GRADLE` to use a specific Gradle executable.
+The locked NSH 0.8.0 Java sources are copied into the build directory and patched
+to guard `PrecomputedText` on API 26–27. A local `NSH_SOURCE` supplies its own
+compatible host sources instead.
 
 ```sh
 npm --prefix native-shell ci

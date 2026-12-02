@@ -5,12 +5,8 @@ use std::{
 };
 
 use govue_shell_runtime::Core;
-use nsh_core::{
-    PressEvent, ResizeMode,
-    element::{ScrollEvent, share},
-    prelude::*,
-    share::ShareRequest,
-};
+use nsh_core::{PressEvent, ResizeMode, element::ScrollEvent, prelude::*};
+use nsh_extra::share::{ShareRequest, show as share};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

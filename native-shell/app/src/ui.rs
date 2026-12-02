@@ -108,7 +108,7 @@ pub fn icon_button(
         .flex_shrink_0()
         .px_0()
         .accessibility_label(label)
-        .on_press(on_press)
+        .on_press(move |_: &nsh_longbridge::PressEvent| on_press())
         .child(icon(path, 22.0, move || palette.ink()))
 }
 
@@ -120,7 +120,7 @@ pub fn text_button(
     nsh_longbridge::button()
         .variant(ButtonVariant::Ghost)
         .accessibility_label(label)
-        .on_press(on_press)
+        .on_press(move |_: &nsh_longbridge::PressEvent| on_press())
         .child(text(label).text_color(move || palette.ink()))
 }
 

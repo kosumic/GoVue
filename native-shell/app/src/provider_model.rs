@@ -1,4 +1,5 @@
-use nsh_core::{KeyboardType, element::input, platform::SWITCH_COMPONENT, prelude::*};
+use nsh_core::{KeyboardType, element::input, prelude::*};
+use nsh_system_controls::switch;
 use serde_json::{Value, json};
 
 use crate::provider_view::{action, field, field_control, help, section, string};
@@ -253,17 +254,11 @@ pub fn toggle(
         .gap(px(8.0))
         .child(text(label).text_size(px(14.0)).text_color(move || p.ink()))
         .child(
-            native(SWITCH_COMPONENT)
-                .prop("accessibilityLabel", json!(label))
-                .prop("checked", move || json!(checked()))
-                .prop("disabled", move || json!(busy.get()))
-                .on_native_event(move |event: &NativeEvent| {
-                    if &*event.name == "change"
-                        && let Some(checked) = event.data.as_bool()
-                    {
-                        change(checked);
-                    }
-                }),
+            switch()
+                .accessibility_label(Some(label.into()))
+                .checked(checked)
+                .disabled(busy)
+                .on_change(move |checked: &bool| change(*checked)),
         )
 }
 

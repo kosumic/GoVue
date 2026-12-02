@@ -6,8 +6,8 @@ use nsh_core::{
     picker::PickRequest,
     platform::Lifecycle,
     prelude::*,
-    share::ShareRequest,
 };
+use nsh_extra::share::{ShareRequest, show as share};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

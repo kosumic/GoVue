@@ -3,13 +3,8 @@ use std::time::Duration;
 use govue_shell_runtime::{Core, PlaybackSelection, PlaybackStatus, WatchPlayback};
 #[cfg(target_os = "android")]
 use nsh_core::element::NativeEvent;
-use nsh_core::{
-    PointerEvents,
-    element::{ElementRef, share},
-    platform::Lifecycle,
-    prelude::*,
-    share::ShareRequest,
-};
+use nsh_core::{PointerEvents, element::ElementRef, platform::Lifecycle, prelude::*};
+use nsh_extra::share::{ShareRequest, show as share};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;

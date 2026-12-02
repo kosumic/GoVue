@@ -19,9 +19,12 @@ path = "src/ios_main.rs"
 [dependencies]
 govue-core = { path = "../../core" }
 govue-shell-runtime = { path = "../runtime" }
-nsh-base = { version = "=0.7.2", features = ["highlight", "math"] }
-nsh-core = "=0.7.2"
-nsh-longbridge = { git = "https://github.com/longbridge/nsh-longbridge", rev = "afc3057760bf76ba47952ac9379a271ef6226020" }
+nsh-base = { version = "=0.8.0", features = ["highlight", "math"] }
+nsh-core = "=0.8.0"
+nsh-extra = { version = "=0.8.0", features = ["share"] }
+nsh-longbridge = { git = "https://github.com/longbridge/nsh-longbridge", rev = "b159552b5532b9b9a870dc76c20e6e9ce1d46c45" }
+nsh-oauth2 = "=0.2.0"
+nsh-system-controls = "=0.2.0"
 resvg = { version = "=0.46.0", default-features = false, features = ["system-fonts", "text"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,12 +32,12 @@ tokio = { version = "1", features = ["sync"] }
 url = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
-nsh-platform-android = { version = "=0.7.2", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
+nsh-platform-android = { version = "=0.8.0", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6.2"
-nsh-platform-apple = "=0.7.2"
-nsh-platform-ios = { version = "=0.7.2", default-features = false, features = ["highlight", "svg"] }
+nsh-platform-apple = "=0.8.0"
+nsh-platform-ios = { version = "=0.8.0", default-features = false, features = ["highlight", "svg"] }
 objc2 = "0.6.5"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSKeyValueObserving", "NSObject", "NSString", "NSURL", "NSURLRequest"] }

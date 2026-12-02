@@ -1,11 +1,9 @@
 use govue_shell_runtime::Core;
 use nsh_core::{
-    Dialog, DialogButton, DialogButtonStyle,
-    element::{dialog, share},
-    platform::clipboard::data_uri,
-    prelude::*,
-    share::ShareRequest,
+    AlertDialogRequest, DialogButton, DialogButtonStyle, element::dialog,
+    platform::clipboard::data_uri, prelude::*,
 };
+use nsh_extra::share::{ShareRequest, show as share};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -136,7 +134,7 @@ pub fn about(
                 .child(action(p, || "Clear cache", "Remove cached YouTube web resources", TRASH, false, move || {
                     let browser = browser.clone();
                     spawn(async move {
-                        let response = dialog(Dialog {
+                        let response = dialog(AlertDialogRequest {
                             input: None,
                             id: 0,
                             title: Some("Clear cache?".into()),
