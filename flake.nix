@@ -29,15 +29,12 @@
         packages = [ pkgs.nodejs_24 pkgs.libwebp pkgs.resvg pkgs.cargo-about (pkgs.rust-bin.stable.${rustVersion}.default.override {
           targets = if pkgs.stdenv.isLinux then [ "aarch64-linux-android" ] else [ "aarch64-apple-ios" "aarch64-apple-ios-sim" ];
         }) ]
-          ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ androidSdk pkgs.jdk17_headless pkgs.libclang ];
+          ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ androidSdk pkgs.jdk17_headless ];
       } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
         ANDROID_HOME = "${androidSdk}/libexec/android-sdk";
         ANDROID_SDK_ROOT = "${androidSdk}/libexec/android-sdk";
         ANDROID_NDK_ROOT = "${androidSdk}/libexec/android-sdk/ndk-bundle";
         JAVA_HOME = pkgs.jdk17_headless.home;
-        # Generate NSH's QuickJS bindings against the Android NDK headers.
-        LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
-        BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "--sysroot=${androidNdkTools}/../sysroot --target=aarch64-linux-android24";
         GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdk}/libexec/android-sdk/build-tools/37.0.0/aapt2";
         CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "${androidNdkTools}/aarch64-linux-android24-clang";
         CC_aarch64_linux_android = "${androidNdkTools}/aarch64-linux-android24-clang";

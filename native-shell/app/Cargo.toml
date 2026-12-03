@@ -44,3 +44,7 @@ objc2 = "0.6.5"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSKeyValueObserving", "NSObject", "NSString", "NSURL", "NSURLRequest"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIResponder", "UIView"] }
+
+# Keep OAuth's native browser sessions without enabling the platforms' JS runtimes.
+[patch.crates-io]
+nsh-oauth2 = { path = "../vendor/nsh-oauth2" }

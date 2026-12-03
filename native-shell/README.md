@@ -10,6 +10,10 @@ touch targets, and motion. Both hosts register the same component library.
 Sign-in sessions use `nsh-oauth2`, sharing uses `nsh-extra`'s `share` feature,
 and system switches use `nsh-system-controls`. Both hosts register these modules;
 the Android release script also packages the system controls' Java library.
+The app patches `nsh-oauth2` 0.2.0 with the copy in `vendor/nsh-oauth2/` to
+disable its Android and iOS platform defaults. Native sign-in sessions use the
+app's existing platform features without pulling in QuickJS; see the
+[vendor notes](vendor/nsh-oauth2/VENDORED.md) for the patch and upgrade policy.
 
 Build the standalone Android app with GoVue's Nix Android toolchain and Gradle
 9.4.1. Cargo supplies the Android host Java sources from the locked Native Shell
