@@ -96,6 +96,14 @@ const FEATURED: &[Notice] = &[
         include_str!("../../notices/NativeShell-Apache-2.0.txt"),
     ),
     Notice::featured(
+        "nsh-commons",
+        "nsh-commons",
+        "MIT",
+        "https://github.com/kosumic/nsh-commons/tree/v0.3.0",
+        "GoVue uses nsh-about and nsh-tip-jar for its About page and wallet tips.",
+        include_str!("../../notices/NshCommons-MIT.txt"),
+    ),
+    Notice::featured(
         "jsonwebtoken",
         "jsonwebtoken",
         "MIT",

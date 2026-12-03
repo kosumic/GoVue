@@ -1606,6 +1606,7 @@ dependencies = [
  "block2",
  "govue-core",
  "govue-shell-runtime",
+ "nsh-about",
  "nsh-base",
  "nsh-core",
  "nsh-extra",
@@ -1615,6 +1616,7 @@ dependencies = [
  "nsh-platform-apple",
  "nsh-platform-ios",
  "nsh-system-controls",
+ "nsh-tip-jar",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
@@ -2533,6 +2535,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nsh-about"
+version = "0.3.0"
+source = "git+https://github.com/kosumic/nsh-commons?tag=v0.3.0#b06ec3121c956cb2c19eae38745a14c4722daecc"
+dependencies = [
+ "base64 0.22.1",
+ "nsh-base",
+ "nsh-core",
+]
+
+[[package]]
 name = "nsh-base"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2887,6 +2899,16 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "serde_json",
+]
+
+[[package]]
+name = "nsh-tip-jar"
+version = "0.3.0"
+source = "git+https://github.com/kosumic/nsh-commons?tag=v0.3.0#b06ec3121c956cb2c19eae38745a14c4722daecc"
+dependencies = [
+ "nsh-base",
+ "nsh-core",
+ "qrcode",
 ]
 
 [[package]]

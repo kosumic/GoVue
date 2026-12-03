@@ -25,3 +25,7 @@ The built-in imagegen tool edited the supplied artwork with this prompt:
 > proportions, and 1024 by 1024 square canvas. Change only the color and
 > background. No redesign, shadows, border, added objects, or checkerboard
 > pixels.
+
+The Tip Jar bundles the USDC, USDT, Base and Solana marks to identify each
+wallet destination. The official artwork and its sources are documented in
+[Whip’s brand asset credits](https://github.com/kosumic/whip/blob/main/assets/brand/README.md).

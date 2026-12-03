@@ -44,6 +44,24 @@ as touch. Do not wrap an interactive switch in another pressable.
 
 ## Motion inventory for the component migration
 
+The About panel uses the identity, sections, resource links and license entry
+from `nsh-about`. Resource rows use the component’s theme-driven press and
+focus feedback. Its color transition honors reduced motion. GoVue owns back
+navigation, the share sheet, update status and diagnostics.
+The wallet Tip Jar opens with the native accordion transition and honors
+reduced motion. Selecting a token and network updates its recipient, QR code
+and copy feedback together.
+
+Android verification covered the About layout in light and dark. Text fit
+the resource rows, the share action stayed beside the repository link, and
+the wallet choices and copy button fit the phone width. On a Pixel 9 Pro,
+both QR codes decoded to their displayed recipients. Switching networks
+cleared the copy status, both copy buttons requested a clipboard write, and
+the license entry opened the offline catalog. The dark review prompted a
+light backing for the black app mark. Its appearance in the final Android
+build still needs a device recheck. Keyboard, hover, reduced-motion
+timing and iOS were outside this device run.
+
 | Surface/change | Tool and tokens | Reduced motion |
 | --- | --- | --- |
 | Shared toolbar button press/release | Longbridge press scale and color transitions, `duration` (150ms), derived `duration-fast` | No scale; immediate state feedback |
