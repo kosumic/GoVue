@@ -16,6 +16,23 @@
     if (data?.videoDetails?.videoId === id) return data;
     return window.ytInitialPlayerResponse?.videoDetails?.videoId === id ? window.ytInitialPlayerResponse : null;
   };
+  // Forward labels and associations, never caption URLs, proofs or tracking fields.
+  const captionMetadata = data => {
+    const list = data.captions?.playerCaptionsTracklistRenderer || {};
+    const text = value => value?.simpleText ?? value?.runs?.map(run => run.text).join('') ?? '';
+    const { videoId, title } = data.videoDetails;
+    const captionTracks = (list.captionTracks || []).slice(0, 200).map(
+      ({ vssId, languageCode, name, kind, isTranslatable }) =>
+        ({ vssId, languageCode, name: text(name), kind, isTranslatable }));
+    const translationLanguages = (list.translationLanguages || []).slice(0, 300).map(
+      ({ languageCode, languageName }) => ({ languageCode, languageName: text(languageName) }));
+    const audioTracks = (list.audioTracks || []).slice(0, 200).map(
+      ({ audioTrackId, captionTrackIndices, defaultCaptionTrackIndex, captionsInitialState, hasDefaultTrack, visibility }) =>
+        ({ audioTrackId, captionTrackIndices, defaultCaptionTrackIndex, captionsInitialState, hasDefaultTrack, visibility }));
+    return JSON.stringify({ videoDetails: { videoId, title }, playabilityStatus: { status: 'OK' },
+      captions: { playerCaptionsTracklistRenderer: { captionTracks, translationLanguages, audioTracks,
+        defaultAudioTrackIndex: list.defaultAudioTrackIndex } } });
+  };
   const captionAddress = address => {
     try {
       const url = new URL(address, location.href);
@@ -135,6 +152,19 @@
       if (pending.get(requestId)?.taskId === task.taskId) return;
       pending.get(requestId)?.finish();
       for (const state of [...pending.values()]) if (state.videoId !== task.videoId) state.finish();
+      if (task.metadata) {
+        const data = playerResponse(task.videoId);
+        let source;
+        try {
+          if (data?.playabilityStatus?.status === 'OK' && window.ytcfg?.get?.('LOGGED_IN')) {
+            source = captionMetadata(data);
+          }
+        } catch {}
+        const ok = !!source && source.length <= MAX_BYTES;
+        window.__govuePageTransport?.postMessage(JSON.stringify({ type: 'captionPage', requestId, taskId: task.taskId,
+          videoId: task.videoId, trackId: task.trackId, ok, ...ok && { source, format: 'tracks' } }));
+        return;
+      }
       const transport = startCapture();
       const sourceId = task.sourceTrackId || task.trackId;
       const translated = sourceId !== task.trackId;

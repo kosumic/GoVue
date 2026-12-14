@@ -51,20 +51,41 @@ pub(crate) fn set_registration(adapter: &str, video: Option<&str>, root: &str) -
     Ok(())
 }
 
+fn adapter(root: &str, video: &str) -> Result<Option<String>> {
+    Ok(PAGES
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "Caption page unavailable.")?
+        .get(root)
+        .filter(|page| page.video == video)
+        .map(|page| page.adapter.clone()))
+}
+
+/// Fetch only track descriptions. The page retains the signed caption URLs.
+pub(super) fn metadata(job: &Job, root: &str, video: &str) -> Result<Option<Value>> {
+    let Some(adapter) = adapter(root, video)? else {
+        return Ok(None);
+    };
+    let raw = job.evaluate(json!({"stage":STAGE,"adapterId":adapter,"videoId":video,
+        "trackId":"","metadata":true}))?;
+    let reply = extraction::json_response(&raw)?;
+    let data = extraction::json_response(crate::string(&reply, "source")?)?;
+    if reply["format"] != "tracks"
+        || data["videoDetails"]["videoId"] != video
+        || data["playabilityStatus"]["status"] != "OK"
+    {
+        return Err("The caption list does not match this video.".into());
+    }
+    Ok(Some(data))
+}
+
 pub(super) fn captions(
     job: &Job,
     root: &str,
     video: &str,
     track: &Track,
 ) -> Result<Option<(Vec<crate::Segment>, crate::captions::Metadata)>> {
-    let adapter = PAGES
-        .get_or_init(Default::default)
-        .lock()
-        .map_err(|_| "Caption page unavailable.")?
-        .get(root)
-        .filter(|page| page.video == video)
-        .map(|page| page.adapter.clone());
-    let Some(adapter) = adapter else {
+    let Some(adapter) = adapter(root, video)? else {
         return Ok(None);
     };
     let _span = crate::trace::Section::begin(c"GoVue extraction: caption page");

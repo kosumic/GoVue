@@ -18,9 +18,14 @@ const manifest = new URL(process.argv.includes('--native-shell')
   ? '../native-shell/package.json' : '../package.json', import.meta.url);
 const { build } = createRequire(manifest)('esbuild');
 const dependencyDirectory = new URL('./node_modules/', manifest);
+// This bundle is only passed to the network-disabled signature renderer.
+const playerSolver = await build({ entryPoints: ['scripts/vendor/yt-solver.cjs'], bundle: true,
+  nodePaths: [fileURLToPath(dependencyDirectory)], globalName: 'solvePlayer',
+  platform: 'browser', format: 'iife', target: 'es2020', minify: true, write: false });
 const pageBridge = await build({ entryPoints: ['src/youtube/pageBridge.js'], bundle: true,
   platform: 'browser', format: 'iife', target: 'es2020', minify: true, write: false });
 mkdirSync('src/youtube/generated', { recursive: true });
+writeGenerated('src/youtube/generated/nativeShellPlayerSolver.js', playerSolver.outputFiles[0].text);
 const tokenRuntime = await build({ entryPoints: ['scripts/token-runtime.js'], bundle: true,
   nodePaths: [fileURLToPath(dependencyDirectory)],
   platform: 'browser', format: 'iife', target: 'es2020', minify: true, write: false });

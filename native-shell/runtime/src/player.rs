@@ -12,7 +12,7 @@ use tokio::sync::oneshot;
 
 const COMPONENT: &str = "govue/player-runtime";
 const MAX_PENDING: usize = 4;
-const MAX_SOURCE: usize = 2_000_000;
+const MAX_SOURCE: usize = 6_000_000;
 const MAX_SIGNATURE: usize = 10_000;
 const TIMEOUT: Duration = Duration::from_secs(10);
 static NEXT_TASK: AtomicU64 = AtomicU64::new(1);

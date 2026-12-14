@@ -5,7 +5,8 @@ caption URLs, token protocol requests, validation, normalization and caches.
 `extract_start`, `extract_poll`, `extract_token` and `extract_release` expose a
 bounded asynchronous job so network waits never hold the shared core lock.
 Playback, captions and download resolution use this boundary. Playback and
-downloads remain independent of the browsing renderer. Protected original
+downloads start independently of the browsing renderer. Native playback can
+use the signed-in watch page after a guest rejection. Protected original
 captions can use the existing active YouTube page as a byte transport; no hidden
 YouTube page is created.
 
@@ -82,12 +83,15 @@ player's own request can complete the task. It enables the caption loader while
 native playback leaves the page player unstarted, then restores caption loading
 and selection when finished. When normalized metadata for the selected track is
 cached, Rust tries the page before requesting native player
-metadata. A guest playback rejection therefore does not prevent that page
-attempt. The playback error offers the cached reader alongside the web-player
-fallback. Original caption bytes or
+metadata. For an uncached video, if guest metadata lookup returns
+`LOGIN_REQUIRED`, Rust requests a list of tracks from the signed-in, playable
+watch document. This list contains caption labels, languages and audio
+associations without signed caption URLs. Rust selects a track and requests
+its bytes through the same page adapter. Only the normalized transcript and
+track descriptions are saved. Original caption bytes or
 another translation cannot satisfy that task; transcript-panel responses are
 used only for original tracks. Standalone extraction remains the fallback when
-the page cannot retrieve the selected track.
+the guest player supplied metadata and the page cannot retrieve the selected track.
 
 Caption and machine translation lists put the user's most frequently selected
 languages first. Rust stores only language codes and selection counts in the
@@ -170,11 +174,37 @@ that return 403 or 429 attempt verification once. If a verified translation
 still returns 429, the reader reports the temporary limit and preserves the
 original transcript for Retry. Guest cookies and age remain in memory only.
 
-This initial standalone extractor uses a guest VISIONOS client. Sign-in-required
-videos and videos unavailable to that client fail explicitly. Formats requiring
-signature/throttle evaluation are not selected. Uncached caption metadata still
-requires the standalone player; cached track selections can use the active page
-independently of native playback.
+## Signed-in native playback
+
+If the VISIONOS guest client returns `LOGIN_REQUIRED` after any configuration
+refresh, the current playback attempt can ask the active watch document for
+the same video. The page must be signed in and report that video as playable.
+The page makes a same-origin TVHTML5 player request with its account index and
+origin-bound authorization. It rejects redirects. Cookies, request headers and
+visitor context stay in the document. The page sends selected stream fields,
+video details, caption metadata and the public player version to Rust.
+
+The host checks the active tab, document generation and native message origin.
+Rust checks the pending attempt, video identity, playability and media hosts.
+Navigation cancels the request. Only the active playback controller holds the
+resulting catalog. It never seeds guest caches, downloads or speculative work.
+The regular Rust playback planner and bounded-range proxy serve the native player.
+
+For streams carrying an `n` challenge, Rust retrieves the matching public player
+script from a fixed YouTube path without account headers. It retains only the
+latest public revision in memory. The network-disabled
+player renderer runs the bundled solver and returns a correlated signature.
+Only matching challenges are replaced. Other signed query bytes are preserved.
+The TV client and player variant follow yt-dlp at `66f1f42`. The bundled
+`scripts/vendor/yt-solver.cjs` adapts its Unlicense EJS 0.9.0 solver with the
+non-browser environment setup removed. The solver is separate from the page
+bridge and the token renderer.
+
+Streams that require an unsupported signature or DRM remain unavailable.
+YouTube can also accept the initial indexes and reject later audio and video
+ranges with HTTP 403. GoVue limits automatic recovery on signed-in streams
+to one refresh until playback resumes. The viewer can retry or explicitly
+choose the web player. Caption requests work independently of native playback.
 
 When restoring reader preferences, every cached document uses the track catalog
 that resolved those preferences. Cached languages saved under older catalogs

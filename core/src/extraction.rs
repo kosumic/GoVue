@@ -1,7 +1,7 @@
 //! Standalone YouTube extraction. Rust owns HTTP, protocol state, validation and
 //! caches. The platform transports bounded HTTPS bytes; an isolated renderer
 //! supplies only BotGuard snapshot/token strings. No YouTube page is executed.
-use crate::{MAX_BYTES, Result, Track, Transcript, json, media};
+use crate::{MAX_BYTES, Result, Transcript, json, media};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::Value;
@@ -15,8 +15,9 @@ use url::Url;
 mod network;
 mod page;
 mod player_cache;
+mod session;
 use network::HTTP;
-use player_cache::Player;
+pub use session::{SessionMedia, session_player_request};
 
 const ORIGIN: &str = "https://www.youtube.com";
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
@@ -271,9 +272,6 @@ fn chapters(data: &Value) -> Vec<Value> {
     }
     result
 }
-fn tracks(player: &Player) -> Vec<Track> {
-    crate::caption_tracks::extract(&player.data, "").0
-}
 fn parse_challenge(response: &Value) -> Result<Value> {
     if let Some(encoded) = response[1].as_str() {
         let bytes = URL_SAFE
@@ -289,7 +287,7 @@ fn parse_challenge(response: &Value) -> Result<Value> {
         Err("Missing YouTube token challenge.".into())
     }
 }
-fn token(job: &Job, player: &Player) -> Result<String> {
+fn token(job: &Job, video_id: &str) -> Result<String> {
     let response = json_response(&network::fetch(
         job,
         &format!("{ORIGIN}/api/jnn/v1/Create"),
@@ -356,7 +354,7 @@ fn token(job: &Job, player: &Player) -> Result<String> {
         return Err("YouTube could not verify this extraction session.".into());
     }
     job.evaluate(json!({"stage":"mint","integrityToken":integrity[0],"estimatedTtlSecs":integrity[1],
-        "mintRefreshThreshold":integrity[2],"websafeFallbackToken":integrity[3],"videoId":player.id.as_str()}))
+        "mintRefreshThreshold":integrity[2],"websafeFallbackToken":integrity[3],"videoId":video_id}))
 }
 fn caption_address(raw: &str, id: &str, po_token: Option<&str>) -> Result<String> {
     network::allowed_address(raw, false)?;
@@ -457,15 +455,24 @@ fn transcript(
         }
         job.check()?;
     }
-    let player = player_cache::player(job, root, id, fresh, true)?;
+    let guest = player_cache::player(job, root, id, fresh, true);
+    let page_data;
+    let data = match &guest {
+        Ok(player) => &player.data,
+        Err(error) if error.as_str() == session::LOGIN_REQUIRED => {
+            page_data = page::metadata(job, root, id)?.ok_or_else(|| error.clone())?;
+            &page_data
+        }
+        Err(error) => return Err(error.clone()),
+    };
     let source_id = track
         .strip_prefix("translate:")
         .and_then(|rest| rest.split_once(':'))
         .map(|(_, source)| source)
         .or_else(|| (track != "default").then_some(track));
     let (tracks, track_metadata) =
-        crate::caption_tracks::extract_for_source(&player.data, audio_key, source_id);
-    let list = &player.data["captions"]["playerCaptionsTracklistRenderer"];
+        crate::caption_tracks::extract_for_source(data, audio_key, source_id);
+    let list = &data["captions"]["playerCaptionsTracklistRenderer"];
     let selected = if track == "default" {
         crate::caption_tracks::default_track(&tracks, &track_metadata)
     } else {
@@ -488,7 +495,11 @@ fn transcript(
     };
     // Protected caption tracks can return HTTP 200 with no bytes even after a
     // standalone token challenge. Let the active player supply its own proof.
-    let from_page = if page_attempted {
+    let from_page = if guest.is_err() {
+        // Page metadata has no caption URLs. Only the current document can
+        // supply these bytes, never the guest token or HTTP pipeline.
+        Some(page::captions(job, root, id, selected)?.ok_or("The caption page changed.")?)
+    } else if page_attempted {
         None
     } else {
         page::captions(job, root, id, selected).ok().flatten()
@@ -522,7 +533,7 @@ fn transcript(
                 caption_source(job, &address, CaptionVerification::Unverified, kind)?
             };
             if source.trim().is_empty() {
-                let proof = token(job, &player)?;
+                let proof = token(job, id)?;
                 source = caption_source(
                     job,
                     &address_for(Some(&proof))?,
@@ -550,7 +561,7 @@ fn transcript(
     };
     let data = Transcript {
         video_id: id.into(),
-        title: text(&player.data["videoDetails"]["title"]),
+        title: text(&data["videoDetails"]["title"]),
         language: selected.label.clone(),
         track_id: selected.id.clone(),
         tracks,
@@ -579,7 +590,20 @@ fn catalog(job: &Job, root: &str, id: &str, fresh: bool) -> Result<Value> {
         return Ok(cached);
     }
     let player = player_cache::player(job, root, id, fresh, false)?;
-    let data = &player.data;
+    let result = direct_catalog(id, &player.data, &player.chapters, ORIGIN, UA, None)?;
+    job.check()?;
+    media::cache_catalog(root, &result);
+    Ok(result)
+}
+
+fn direct_catalog(
+    id: &str,
+    data: &Value,
+    chapters: &[Value],
+    origin: &str,
+    agent: &str,
+    signature: Option<(&str, &str)>,
+) -> Result<Value> {
     let mut formats = Vec::new();
     for list in ["formats", "adaptiveFormats"] {
         for raw in data["streamingData"][list]
@@ -591,17 +615,15 @@ fn catalog(job: &Job, root: &str, id: &str, fresh: bool) -> Result<Value> {
             let Some(address) = raw["url"].as_str().and_then(media::media_url) else {
                 continue;
             };
-            if Url::parse(&address)
-                .map_err(|_| "Invalid media address.")?
-                .query_pairs()
-                .any(|(k, _)| k == "n")
-                || raw.get("drmFamilies").is_some()
-            {
+            let Some(address) = session::signed_address(address, signature) else {
+                continue;
+            };
+            if raw.get("drmFamilies").is_some() {
                 continue;
             }
             let mut format = raw.clone();
             format["url"] = json!(address);
-            format["userAgent"] = json!(UA);
+            format["userAgent"] = json!(agent);
             formats.push(format);
         }
     }
@@ -615,13 +637,10 @@ fn catalog(job: &Job, root: &str, id: &str, fresh: bool) -> Result<Value> {
     let raw = json!({"type":"media","requestId":"rust-extraction","videoId":id,"ok":true,"media":{
         "title":text(&details["title"]),"author":text(&details["author"]),"duration":details["lengthSeconds"].as_str().and_then(|n|n.parse::<f64>().ok()),
         "position":0,"live":details["isLive"]==true || data["playabilityStatus"]["liveStreamability"].is_object(),
-        "formats":formats,"hlsManifestUrl":hls,"hlsUserAgent":UA,"subtitles":tracks(&player),"chapters":player.chapters}});
-    let result = media::catalog(
-        &json!({"raw":raw.to_string(),"origin":ORIGIN,"requestId":"rust-extraction","videoId":id}),
-    )?;
-    job.check()?;
-    media::cache_catalog(root, &result);
-    Ok(result)
+        "formats":formats,"hlsManifestUrl":hls,"hlsUserAgent":agent,"subtitles":crate::caption_tracks::extract(data, "").0,"chapters":chapters}});
+    media::catalog(
+        &json!({"raw":raw.to_string(),"origin":origin,"requestId":"rust-extraction","videoId":id}),
+    )
 }
 
 fn chapter_catalog(job: &Job, root: &str, id: &str, fresh: bool) -> Result<Value> {

@@ -143,8 +143,8 @@ fn native_player(job: &Job, id: &str, context: Value) -> Result<Value> {
         ],
     )?)?;
     match data["playabilityStatus"]["status"].as_str().unwrap_or("") {
-        "OK" => {},
-        "LOGIN_REQUIRED" => return Err("YouTube requires sign-in or verification for this video. Standalone extraction cannot access it yet.".into()),
+        "OK" => {}
+        "LOGIN_REQUIRED" => return Err(super::session::LOGIN_REQUIRED.into()),
         "LIVE_STREAM_OFFLINE" => return Err("This live stream is offline.".into()),
         _ => return Err("This video is unavailable to the standalone YouTube extractor.".into()),
     }

@@ -84,8 +84,7 @@ mod word_tools;
 use std::rc::Rc;
 
 use govue_shell_runtime::{
-    Core, PlaybackEvent, PlayerRuntime, TokenRuntime, TranscriptReader, WatchPlayback,
-    WatchSubtitles,
+    Core, PlaybackEvent, TokenRuntime, TranscriptReader, WatchPlayback, WatchSubtitles,
 };
 use nsh_core::{PointerEvents, element::NativeEvent, platform::Lifecycle, prelude::*};
 use serde_json::{Value, json};
@@ -171,6 +170,7 @@ fn GoVue() -> impl IntoElement {
 }
 
 fn workspace(core: Core, watch: WatchPlayback) -> View {
+    let signature_view = watch.signature_view();
     let _startup = govue_core::trace::Section::begin(c"GoVue startup: workspace construct");
     let downloads = Downloads::new(core.clone());
     let subtitles = WatchSubtitles::new(core.clone(), watch.clone());
@@ -746,7 +746,7 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
         .child(chat_view.speech())
         .child(chat_view.read_aloud())
         .child(words.native())
-        .child(PlayerRuntime::new().view())
+        .child(signature_view)
         .child(TokenRuntime::new(core).view())
 }
 

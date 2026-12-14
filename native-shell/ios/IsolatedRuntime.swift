@@ -181,7 +181,7 @@ private final class Runtime {
   private func evaluateSignature(_ request: String, fields: [String: Any]) {
     guard let task = fields["taskId"] as? String, (1...20).contains(task.utf8.count) else { return }
     guard signer == nil, let view,
-          let source = fields["source"] as? String, (1...2_000_000).contains(source.utf16.count) else {
+          let source = fields["source"] as? String, (1...6_000_000).contains(source.utf16.count) else {
       emit("evaluated", ["requestId": request, "taskId": task])
       return
     }

@@ -96,3 +96,92 @@ test('releases the old video slot on in-page navigation and ignores stale native
     assert.equal(env.window.document.documentElement.dataset.govueNativePlayer, 'true');
   } finally { env.close(); }
 });
+
+function signedInPage(env) {
+  const active = { videoDetails: { videoId }, playabilityStatus: { status: 'OK' } };
+  env.window.document.cookie = 'SAPISID=session-fixture; Secure';
+  Object.defineProperty(env.window.crypto, 'subtle', { value: globalThis.crypto.subtle });
+  env.window.TextEncoder = TextEncoder;
+  env.player.getPlayerResponse = () => active;
+  env.window.ytcfg = { get: key => ({
+    LOGGED_IN: true, PLAYER_JS_URL: '/s/player/1234abcd/base.js', STS: 20501, INNERTUBE_CONTEXT: { client: { visitorData: 'document-only' } },
+  })[key] };
+  return active;
+}
+
+const profile = { clientId: '7', client: { clientName: 'TVHTML5', clientVersion: '5.20260707' } };
+
+test('a cancelled or navigated playback request cannot deliver a late player response', async () => {
+  for (const action of ['cancel', 'navigate']) {
+    const env = setup();
+    try {
+      const active = signedInPage(env);
+      const bridge = env.window.__govueMedia;
+      const response = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      let signal;
+      env.window.fetch = (_, options) => {
+        signal = options.signal;
+        started.resolve();
+        return response.promise;
+      };
+      const pending = bridge.requestPlayback('attempt', videoId, profile);
+      await Promise.race([started.promise, pending]);
+      if (action === 'cancel') bridge.cancelPlayback('attempt');
+      else {
+        env.window.history.pushState({}, '', '/watch?v=' + otherVideoId);
+        bridge.configure({});
+      }
+      response.resolve({ ok: true, json: async () => active });
+      await pending;
+      assert.ok(signal.aborted);
+      assert.equal(env.messages.some(message => message.type === 'sessionMedia'), false);
+    } finally { env.close(); }
+  }
+});
+
+test('signed-in native playback keeps authentication and unrelated page data inside YouTube', async () => {
+  const env = setup();
+  try {
+    const active = signedInPage(env);
+    active.captions = { playerCaptionsTracklistRenderer: { captionTracks: [
+      { vssId: '.en', languageCode: 'en', baseUrl: 'private-caption-url' },
+    ] } };
+    let request;
+    const stream = { itag: 140, url: 'https://r1.googlevideo.com/videoplayback?n=example' };
+    env.window.fetch = async (url, options) => {
+      request = { url, ...options };
+      return { ok: true, json: async () => ({ ...active, trackingParams: 'tracking-only',
+        streamingData: { adaptiveFormats: [stream, { ...stream, drmFamilies: ['protected'] }] } }) };
+    };
+    await env.window.__govueMedia.requestPlayback('attempt', videoId, profile);
+    assert.equal(request.url, '/youtubei/v1/player?prettyPrint=false');
+    assert.equal(request.credentials, 'same-origin');
+    assert.equal(request.mode, 'same-origin');
+    assert.equal(request.redirect, 'error');
+    assert.equal(JSON.parse(request.body).videoId, videoId);
+    assert.ok(request.headers.Authorization);
+    const response = env.messages.find(message => message.type === 'sessionMedia');
+    assert.equal(response.requestId, 'attempt');
+    assert.equal(response.videoId, videoId);
+    assert.deepEqual(response.player.streamingData.adaptiveFormats, [stream]);
+    assert.doesNotMatch(JSON.stringify(response), /session-fixture|document-only|tracking-only|private-caption-url|SAPISIDHASH/);
+  } finally { env.close(); }
+});
+
+test('the page must authorize this video before an account request can start', async () => {
+  for (const reason of ['different video', 'login required', 'signed out']) {
+    const env = setup();
+    try {
+      const active = signedInPage(env);
+      if (reason === 'different video') active.videoDetails.videoId = otherVideoId;
+      if (reason === 'login required') active.playabilityStatus.status = 'LOGIN_REQUIRED';
+      if (reason === 'signed out') env.window.ytcfg.get = () => false;
+      let fetched = false;
+      env.window.fetch = async () => { fetched = true; };
+      await env.window.__govueMedia.requestPlayback('attempt', videoId, profile);
+      assert.equal(fetched, false, reason);
+      assert.equal(env.messages.at(-1).player, undefined);
+    } finally { env.close(); }
+  }
+});

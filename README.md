@@ -381,9 +381,12 @@ Chat, and mini-player. Shipping an update requires the original signing
 credentials. See the [porting inventory](PORTING.md#native-shell) for device
 coverage and remaining verification.
 
-The current standalone extractor uses a guest client. Sign-in-required videos
-and videos unavailable to that client fail explicitly, even if the browsing
-WebView is signed in. Available formats and captions depend on YouTube.
+Native playback first tries a guest request. If YouTube asks that client to
+sign in, GoVue can request streams through the signed-in watch page for the
+same video. The transcript reader can also get the list of caption tracks
+and the selected captions from that page. Cookies and account authorization
+stay in the WebView. Downloads still use guest access. Available formats and
+captions depend on YouTube.
 
 ## Documentation
 

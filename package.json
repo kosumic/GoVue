@@ -22,7 +22,9 @@
     "check": "npm run check:app-version && npm run check:licenses && npm run lint && npm test && npm run fmt:core && npm run lint:core && npm run test:core"
   },
   "dependencies": {
-    "bgutils-js": "^4.0.3"
+    "astring": "1.9.0",
+    "bgutils-js": "^4.0.3",
+    "meriyah": "7.4.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

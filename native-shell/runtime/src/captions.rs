@@ -176,7 +176,16 @@ impl CaptionPage {
             BrowserEvent::Ready { .. }
             | BrowserEvent::Navigation { .. }
             | BrowserEvent::Error { .. } => {}
-            BrowserEvent::PageMessage { document, raw, .. } => {
+            BrowserEvent::PageMessage {
+                document,
+                origin,
+                raw,
+            } => {
+                if !url::Url::parse(&document.url)
+                    .is_ok_and(|url| url.origin().ascii_serialization() == *origin)
+                {
+                    return false;
+                }
                 return self.reply(tab, document, raw);
             }
             _ => return false,

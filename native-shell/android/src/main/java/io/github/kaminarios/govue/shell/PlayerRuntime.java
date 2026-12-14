@@ -19,7 +19,7 @@ import org.json.JSONObject;
 /** Executes extracted player code in a local document without a JavaScript bridge. */
 public final class PlayerRuntime implements NshComponent {
     private static final String COMPONENT = "govue/player-runtime";
-    private static final int MAX_SOURCE = 2_000_000;
+    private static final int MAX_SOURCE = 6_000_000;
     private static final int MAX_SIGNATURE = 10_000;
     private static final int MAX_REPLY = 130_000;
 

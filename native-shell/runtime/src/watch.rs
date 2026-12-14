@@ -11,7 +11,7 @@ use url::Url;
 use crate::{
     BrowserDocument, BrowserEvent, BrowserTab, Core, CoreError, EmbeddedVideoFrame,
     PageVideoLayout, PlaybackEvent, PlaybackFit, PlaybackRequest, PlaybackSource, PlaybackStatus,
-    VideoPlayer,
+    PlayerRuntime, VideoPlayer,
 };
 
 #[cfg(target_os = "android")]
@@ -57,6 +57,12 @@ struct PositionRequest {
     send: oneshot::Sender<Option<f64>>,
 }
 
+struct SessionRequest {
+    id: String,
+    script: String,
+    send: oneshot::Sender<String>,
+}
+
 #[derive(Default)]
 struct Page {
     tab: Option<BrowserTab>,
@@ -64,6 +70,8 @@ struct Page {
     user_agent: String,
     pending: Option<(u64, Spawned<()>)>,
     position: Option<PositionRequest>,
+    session_request: Option<SessionRequest>,
+    recovery_from: Option<u64>,
     startup_probe: Option<String>,
     startup_position: Option<f64>,
     displayed: bool,
@@ -137,6 +145,7 @@ pub struct WatchPlayback {
     owner: Owner,
     session_id: u64,
     player: VideoPlayer,
+    signatures: PlayerRuntime,
     #[cfg(target_os = "android")]
     preload: Rc<RefCell<Option<preload::Prediction>>>,
     page: Rc<RefCell<Page>>,
@@ -157,6 +166,10 @@ pub struct WatchPlayback {
 }
 
 impl WatchPlayback {
+    pub fn signature_view(&self) -> NativeView {
+        self.signatures.view()
+    }
+
     pub fn new(core: Core) -> Result<Self, CoreError> {
         let session_id = core.state(json!({"op":"player_session_create"}))?;
         let watch = Self {
@@ -164,6 +177,7 @@ impl WatchPlayback {
             owner: Owner::current(),
             session_id,
             player: VideoPlayer::new(),
+            signatures: PlayerRuntime::new(),
             #[cfg(target_os = "android")]
             preload: Rc::new(RefCell::new(None)),
             page: Rc::new(RefCell::new(Page::default())),
@@ -505,6 +519,8 @@ impl WatchPlayback {
                     }
                     if latest.state == "error" {
                         recovery.recover(*generation);
+                    } else if latest.playing {
+                        recovery.page.borrow_mut().recovery_from = None;
                     }
                 }
                 on_event(event);
@@ -544,10 +560,23 @@ impl WatchPlayback {
     }
 
     fn recover(&self, generation: u64) {
-        if !self
-            .session("recover", json!({"remote":false}))
-            .unwrap_or(false)
-        {
+        let session_playback = self.catalog.with_untracked(|catalog| {
+            catalog.as_ref().is_some_and(|(current, data)| {
+                *current == generation && data["sessionPlayback"] == true
+            })
+        });
+        if self.preparing.get_untracked() {
+            return;
+        }
+        let previous = self.page.borrow().recovery_from;
+        if previous == Some(generation) {
+            return;
+        }
+        let retry = (!session_playback || previous.is_none())
+            && self
+                .session("recover", json!({"remote":false}))
+                .unwrap_or(false);
+        if !retry && !session_playback {
             return;
         }
         let watch = self.clone();
@@ -561,8 +590,23 @@ impl WatchPlayback {
                 status
                     .as_ref()
                     .is_some_and(|status| status.state == "error")
-            }) {
-                watch.start();
+            }) && !watch.preparing.get_untracked()
+            {
+                if retry {
+                    if session_playback {
+                        watch.page.borrow_mut().recovery_from = Some(generation);
+                    }
+                    watch.start();
+                } else {
+                    // A playable watch page does not guarantee that every media
+                    // range is authorized. Leave the choice to the viewer.
+                    watch.page.borrow_mut().startup_position =
+                        watch.status.get_untracked().map(|status| status.position);
+                    watch.reset_player(false);
+                    watch.error.set(Some(
+                        "GoVue couldn’t load this part of the video from YouTube.".into(),
+                    ));
+                }
             }
         });
     }
@@ -605,10 +649,10 @@ impl WatchPlayback {
                 let Some(watch) = self.page.borrow().watch.clone() else {
                     return;
                 };
-                if origin != &watch.origin
-                    || !watch.document.same_document(document)
-                    || raw.len() > 8192
-                {
+                if origin != &watch.origin || !watch.document.same_document(document) {
+                    return;
+                }
+                if self.receive_session_media(&watch, raw) || raw.len() > 8192 {
                     return;
                 }
                 if let Ok(message) = serde_json::from_str::<Value>(raw)
@@ -691,6 +735,11 @@ impl WatchPlayback {
             Some("mediaReady") => {
                 let (displayed, pending_position) = {
                     let mut page = self.page.borrow_mut();
+                    if !page.media_ready
+                        && let Some(request) = &page.session_request
+                    {
+                        watch.inject(&request.script);
+                    }
                     page.media_ready = true;
                     (
                         page.displayed || self.offline(),
@@ -783,6 +832,7 @@ impl WatchPlayback {
             self.queue_target.set(None);
         }
         page.watch = next;
+        page.recovery_from = None;
         page.startup_probe = None;
         page.startup_position = None;
         page.bridge_ready = false;
@@ -798,6 +848,11 @@ impl WatchPlayback {
     }
 
     fn maybe_start(&self) {
+        // Repeated mediaReady events must not retry a rejected account request.
+        // Retry and navigation both clear the error.
+        if self.error.with_untracked(Option::is_some) {
+            return;
+        }
         if self
             .video
             .with_untracked(|video| video.as_ref().is_some_and(|video| video.offline))
@@ -843,6 +898,9 @@ impl WatchPlayback {
     }
 
     pub fn start(&self) {
+        if self.error.with_untracked(Option::is_some) {
+            self.page.borrow_mut().recovery_from = None;
+        }
         self.start_source(None, None);
     }
 
@@ -927,7 +985,6 @@ impl WatchPlayback {
         fresh: bool,
     ) -> Result<(), CoreError> {
         let previous = self.status.get_untracked();
-        let agent = self.page.borrow().user_agent.clone();
         settings.extend(attempt.settings);
         let mut quality = (attempt.height, attempt.fps);
         let current = self.video.get_untracked();
@@ -956,8 +1013,8 @@ impl WatchPlayback {
                 position
             },
             self.prepare_source(
-                &watch.video_id,
-                &agent,
+                watch,
+                attempt.token,
                 quality,
                 audio_key,
                 selection.is_none(),
@@ -1028,15 +1085,125 @@ impl WatchPlayback {
         Ok(())
     }
 
+    fn receive_session_media(&self, watch: &WatchDocument, raw: &str) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Header {
+            #[serde(rename = "type")]
+            kind: String,
+            request_id: String,
+            video_id: String,
+        }
+        let mut page = self.page.borrow_mut();
+        let Some(request) = &page.session_request else {
+            return false;
+        };
+        if raw.len() > 2_000_000 {
+            return true;
+        }
+        let Ok(header) = serde_json::from_str::<Header>(raw) else {
+            return false;
+        };
+        if header.kind != "sessionMedia" {
+            return false;
+        }
+        if header.request_id == request.id
+            && header.video_id == watch.video_id
+            && let Some(request) = page.session_request.take()
+        {
+            let _ = request.send.send(raw.to_owned());
+        }
+        true
+    }
+
+    async fn resolve_playback(
+        &self,
+        watch: &WatchDocument,
+        token: u64,
+        agent: &str,
+        fresh: bool,
+    ) -> Result<Value, CoreError> {
+        let rejected = match self
+            .core
+            .resolve_media(watch.video_id.clone(), agent.to_owned(), fresh)
+            .await
+        {
+            Err(CoreError::Request(message)) => message,
+            other => return other,
+        };
+        let Some(profile) = govue_core::session_player_request(&rejected) else {
+            return Err(CoreError::Request(rejected));
+        };
+        let id = format!("playback:{}:{token}", self.session_id);
+        let script = format!(
+            "window.__govueMedia?.requestPlayback({},{},{profile});",
+            json!(id),
+            json!(watch.video_id)
+        );
+        let (send, receive) = oneshot::channel();
+        {
+            let mut page = self.page.borrow_mut();
+            if page.media_ready {
+                watch.inject(&script);
+            }
+            page.session_request = Some(SessionRequest {
+                id: id.clone(),
+                script,
+                send,
+            });
+        }
+        let raw = tokio::select! {
+            reply = receive => reply.ok(),
+            () = timer(Duration::from_secs(12)) => None,
+        };
+        self.cancel_session_request(watch);
+        let raw = raw.ok_or(CoreError::Request(rejected))?;
+        let origin = watch.origin.clone();
+        let video = watch.video_id.clone();
+        let request = id.clone();
+        let (media, source) = nsh_core::element::blocking(move || {
+            let media = govue_core::SessionMedia::parse(&raw, &origin, &video, &request)
+                .map_err(CoreError::Request)?;
+            let input = media.signature_input().map_err(CoreError::Request)?;
+            let source = input.map(|input| {
+                const SOLVER: &str =
+                    include_str!("../../../src/youtube/generated/nativeShellPlayerSolver.js");
+                format!(
+                    "{SOLVER}\nconst input={input};\n\
+                     const result=solvePlayer(input).responses[0];\n\
+                     return {{n:result.data?.[input.requests[0].challenges[0]]}};"
+                )
+            });
+            Ok::<_, CoreError>((media, source))
+        })
+        .await
+        .map_err(|_| CoreError::WorkerStopped)??;
+        let signature = if let Some(source) = source {
+            self.signatures
+                .evaluate(&id, source)
+                .await
+                .map_err(|err| CoreError::Request(err.to_string()))?
+                .n
+        } else {
+            None
+        };
+        let mut catalog = media
+            .catalog(signature.as_deref())
+            .map_err(CoreError::Request)?;
+        catalog["sessionPlayback"] = Value::Bool(true);
+        Ok(catalog)
+    }
+
     async fn prepare_source(
         &self,
-        video_id: &str,
-        agent: &str,
+        watch: &WatchDocument,
+        token: u64,
         quality: (u32, u32),
         audio_key: &str,
         allow_fallback: bool,
         fresh: bool,
     ) -> Result<(Value, PlaybackSource, Vec<VideoQuality>), CoreError> {
+        let video_id = watch.video_id.as_str();
         #[cfg(target_os = "android")]
         if allow_fallback
             && !fresh
@@ -1044,18 +1211,20 @@ impl WatchPlayback {
         {
             return Ok(prepared);
         }
+        let agent = self.page.borrow().user_agent.clone();
         let catalog = tokio::select! {
-            catalog = self.core.resolve_media(video_id.to_owned(), agent.to_owned(), fresh) => catalog?,
+            catalog = self.resolve_playback(watch, token, &agent, fresh) => catalog,
             () = timer(Duration::from_secs(95)) => {
-                return Err(CoreError::Request("YouTube extraction timed out. Try again.".into()));
+                self.cancel_session_request(watch);
+                Err(CoreError::Request("YouTube extraction timed out. Try again.".into()))
             }
-        };
+        }?;
         if catalog["videoId"] != video_id {
             return Err(CoreError::Request(
                 "The video changed during extraction.".into(),
             ));
         }
-        self.plan_catalog(catalog, agent, quality, audio_key, allow_fallback)
+        self.plan_catalog(catalog, &agent, quality, audio_key, allow_fallback)
             .await
     }
 
@@ -1161,7 +1330,9 @@ impl WatchPlayback {
         let position = self
             .status
             .get_untracked()
-            .map_or(0.0, |status| status.position);
+            .map(|status| status.position)
+            .or_else(|| self.page.borrow_mut().startup_position.take())
+            .unwrap_or_default();
         self.reset_player(true);
         let mut page = self.page.borrow_mut();
         page.displayed = false;
@@ -1187,6 +1358,15 @@ impl WatchPlayback {
         self.error.set(None);
     }
 
+    fn cancel_session_request(&self, watch: &WatchDocument) {
+        if let Some(request) = self.page.borrow_mut().session_request.take() {
+            watch.inject(&format!(
+                "window.__govueMedia?.cancelPlayback({});",
+                json!(request.id)
+            ));
+        }
+    }
+
     fn cancel_pending(&self) {
         let (pending, position, watch) = {
             let mut page = self.page.borrow_mut();
@@ -1202,6 +1382,9 @@ impl WatchPlayback {
             task.cancel();
             let _ = self.session::<bool>("finish", json!({"token":token}));
             self.preparing.set(false);
+        }
+        if let Some(watch) = &watch {
+            self.cancel_session_request(watch);
         }
         if let Some((position, watch)) = position.zip(watch) {
             let request = json!(position.id);

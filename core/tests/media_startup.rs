@@ -58,7 +58,7 @@ impl ExtractionHttp for Http {
                 let late = if id == "lateConfig1" { " ".repeat(200_000) } else { String::new() };
                 format!("{late}ytcfg.set({{\"INNERTUBE_CONTEXT\":{context},\"TAIL\":\"{}\"}});var ytInitialPlayerResponse = {web};", "é".repeat(150_000))
             }
-            "/youtubei/v1/player" if id == "needsFresh1" && visitor != id => {
+            "/youtubei/v1/player" if id == "pageTracks1" || (id == "needsFresh1" && visitor != id) => {
                 json!({"playabilityStatus":{"status":"LOGIN_REQUIRED"}}).to_string()
             }
             "/youtubei/v1/player" => {
@@ -192,6 +192,117 @@ fn playback_uses_bounded_configuration_but_transcripts_keep_the_full_web_metadat
     assert_eq!(requests[1].path, "/watch");
     assert!(!requests[1].prefix);
     assert_eq!(requests[2].visitor, "lateConfig1");
+    check_uncached_page_transcript(&root);
     let _ = fs::remove_dir_all(root);
     let _ = fs::remove_dir_all(other);
+}
+
+fn check_uncached_page_transcript(root: &str) {
+    let id = "pageTracks1";
+    govue_core::register_caption_page("watch", Some(id), root).unwrap();
+    call(
+        root,
+        json!({"op":"extract_start","kind":"transcript","requestId":"reader","videoId":id}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let transcript = loop {
+        let poll = call(root, json!({"op":"extract_poll","requestId":"reader"}));
+        if poll["done"] == true {
+            assert!(poll["error"].is_null(), "{poll}");
+            break poll["value"].clone();
+        }
+        let tasks = call(root, json!({"op":"extract_page_tasks"}));
+        if let Some(task) = tasks["tasks"].as_array().unwrap().first() {
+            let task = &task["task"];
+            let (format, source) = if task["metadata"] == true {
+                (
+                    "tracks",
+                    json!({"videoDetails":{"videoId":id,"title":"Watch page"},
+                    "playabilityStatus":{"status":"OK"},
+                    "captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[
+                    {"vssId":"a.en","languageCode":"en","kind":"asr","name":"English"}]}}}),
+                )
+            } else {
+                assert_eq!(task["trackId"], "a.en");
+                (
+                    "timedtext",
+                    json!({"events":[{"tStartMs":500,"dDurationMs":1500,
+                    "segs":[{"utf8":"From the active page"}]}]}),
+                )
+            };
+            let reply = json!({"type":"captionPage","requestId":"reader","videoId":id,
+                "trackId":task["trackId"],"taskId":task["taskId"],"ok":true,
+                "format":format,"source":source.to_string()});
+            call(
+                root,
+                json!({"op":"extract_page","requestId":"reader",
+                "origin":"https://m.youtube.com","raw":reply.to_string()}),
+            );
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(transcript["trackId"], "a.en");
+    assert_eq!(transcript["segments"][0]["text"], "From the active page");
+    call(root, json!({"op":"extract_release","requestId":"reader"}));
+    govue_core::register_caption_page("watch", None, root).unwrap();
+    assert_eq!(extract(root, id, "transcript", false), transcript);
+}
+
+#[test]
+fn authenticated_playback_requires_the_active_request_and_keeps_signed_streams_out_of_guest_cache()
+{
+    let id = "abcdefghijk";
+    let origin = "https://m.youtube.com";
+    let request = "playback:1:1";
+    let stream = |query: &str| {
+        json!({
+            "itag":18, "mimeType":"video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+            "height":360,"contentLength":"123456",
+            "url":format!("https://r1.googlevideo.com/videoplayback?{query}")
+        })
+    };
+    let reply = json!({"type":"sessionMedia","requestId":request,"videoId":id,"playerId":"1234abcd",
+        "player":{"videoDetails":{"videoId":id,"title":"Account video","lengthSeconds":"20"},
+        "playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+            stream("a=b%2fc+D&n=original&range=0-512&sig=a+b"), stream("n=original&n=duplicate")]}}});
+    let parse =
+        |value: &Value| govue_core::SessionMedia::parse(&value.to_string(), origin, id, request);
+    for (origin, video, key) in [
+        ("https://m.youtube.com.evil.test", id, request),
+        (origin, "0123456789a", request),
+        (origin, id, "playback:1:2"),
+    ] {
+        assert!(govue_core::SessionMedia::parse(&reply.to_string(), origin, video, key).is_err());
+    }
+    for (path, value) in [
+        ("/player/videoDetails/videoId", "0123456789a"),
+        ("/player/playabilityStatus/status", "LOGIN_REQUIRED"),
+        ("/playerId", "../../other"),
+    ] {
+        let mut changed = reply.clone();
+        *changed.pointer_mut(path).unwrap() = json!(value);
+        assert!(parse(&changed).is_err());
+    }
+    for invalid in [
+        None,
+        Some("original"),
+        Some("bad&extra=1"),
+        Some("enhanced_except_code"),
+    ] {
+        assert!(parse(&reply).unwrap().catalog(invalid).is_err());
+    }
+    let catalog = parse(&reply).unwrap().catalog(Some("signed")).unwrap();
+    assert_eq!(
+        catalog["streams"][0]["url"],
+        "https://r1.googlevideo.com/videoplayback?a=b%2fc+D&n=signed&sig=a+b"
+    );
+    let root = std::env::temp_dir().join(format!("session-media-{}", std::process::id()));
+    let root = root.to_str().unwrap();
+    let choices = call(
+        root,
+        json!({"op":"media_playback_choices","catalog":catalog}),
+    );
+    assert_eq!(choices[0]["height"], 360);
+    assert!(call(root, json!({"op":"media_catalog_cached","videoId":id})).is_null());
 }

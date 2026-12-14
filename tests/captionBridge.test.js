@@ -33,6 +33,31 @@ function setup(t, fetch = async () => ({ ok: true, clone: () => ({ text: async (
   return { window, messages, selections, previous, original };
 }
 
+test('a signed-in watch page supplies uncached track choices without caption URLs or player state', t => {
+  const { window, messages, selections, original } = setup(t);
+  const data = window.ytInitialPlayerResponse;
+  const list = data.captions.playerCaptionsTracklistRenderer;
+  data.playabilityStatus = { status: 'OK' };
+  data.trackingParams = 'private-tracking';
+  list.captionTracks[0].baseUrl = address;
+  list.captionTracks[0].name = { runs: [{ text: 'English' }] };
+  list.audioTracks = [{ audioTrackId: 'en', defaultCaptionTrackIndex: 0, captionTrackIndices: [0] }];
+  list.translationLanguages = [{ languageCode: 'fr', languageName: { simpleText: 'French' } }];
+  const request = { videoId, taskId: 1, trackId: '', metadata: true };
+  window.__govueCaptions.request('signed-out', request);
+  assert.equal(messages[0].ok, false);
+  window.ytcfg = { get: key => key === 'LOGGED_IN' };
+  window.__govueCaptions.request('reader', request);
+  assert.equal(messages[1].format, 'tracks');
+  const metadata = JSON.parse(messages[1].source).captions.playerCaptionsTracklistRenderer;
+  assert.equal(metadata.captionTracks[0].name, 'English');
+  assert.equal(metadata.translationLanguages[0].languageName, 'French');
+  assert.deepEqual(metadata.audioTracks, list.audioTracks);
+  assert.doesNotMatch(messages[1].source, /baseUrl|page-proof|private-tracking/);
+  assert.equal(window.fetch, original.fetch);
+  assert.deepEqual(selections, []);
+});
+
 test('automatic-only captions use the page response and restore playback settings and request hooks', async t => {
   const env = setup(t);
   const { window, original } = env;

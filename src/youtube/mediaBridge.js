@@ -13,6 +13,85 @@ export const MEDIA_BRIDGE = String.raw`
   let owner = id();
   let segments = [];
   let nativeOwner = null;
+  let sessionRequest;
+  // YouTube's first-party player API also expects an origin-bound signature.
+  // It is created and used in this document, never sent to the native bridge.
+  async function playerHeaders() {
+    const cookie = name => document.cookie.split(/;\s*/).find(pair => pair.startsWith(name + '='))?.slice(name.length + 1);
+    const sid = cookie('SAPISID') || cookie('__Secure-3PAPISID');
+    if (!sid || !window.crypto?.subtle) return null;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const input = new TextEncoder().encode([timestamp, sid, location.origin].join(' '));
+    const digest = await window.crypto.subtle.digest('SHA-1', input);
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+    const session = String(window.ytcfg.get('SESSION_INDEX') ?? '0');
+    if (!/^\d{1,3}$/.test(session)) return null;
+    return {Authorization:'SAPISIDHASH ' + timestamp + '_' + hash, 'X-Origin':location.origin, 'X-Goog-AuthUser':session};
+  }
+  function cancelPlayback(requestId) {
+    if (!sessionRequest || sessionRequest.id !== requestId) return;
+    sessionRequest.controller.abort();
+    sessionRequest = null;
+  }
+  // Only an explicit native request can use this document's YouTube session.
+  // Keep cookies, visitor context, tracking data and proof material in the page.
+  async function requestPlayback(requestId, videoId, profile) {
+    if (id() !== videoId || !videoId || sessionRequest?.id === requestId) return;
+    cancelPlayback(sessionRequest?.id);
+    const controller = new AbortController();
+    const request = { id:requestId, controller };
+    sessionRequest = request;
+    const current = () => sessionRequest === request && id() === videoId;
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    const reply = { type:'sessionMedia', requestId, videoId };
+    try {
+      const active = player()?.getPlayerResponse?.();
+      const matches = data => data?.videoDetails?.videoId === videoId && data.playabilityStatus?.status === 'OK';
+      if (!matches(active) || !window.ytcfg?.get?.('LOGGED_IN')) return;
+      const config = window.ytcfg;
+      const context = config.get('INNERTUBE_CONTEXT');
+      const script = config.get('PLAYER_JS_URL') || Array.from(document.scripts, node => node.src)
+        .find(src => src.includes('/s/player/'));
+      reply.playerId = script?.match(/\/s\/player\/([0-9a-f]{8})\//i)?.[1];
+      const sts = String(config.get('STS') || '').slice(0,5);
+      if (!context?.client || !reply.playerId || !/^\d{5}$/.test(sts)) return;
+      const headers = await playerHeaders();
+      if (!current() || !headers) return;
+      const {hl, gl, visitorData} = context.client;
+      const response = await fetch('/youtubei/v1/player?prettyPrint=false', {
+        method:'POST', credentials:'same-origin', mode:'same-origin', redirect:'error', cache:'no-store',
+        signal:controller.signal,
+        headers:{...headers,'Content-Type':'application/json','X-Youtube-Client-Name':profile.clientId,
+          'X-Youtube-Bootstrap-Logged-In':'true','X-Youtube-Client-Version':profile.client.clientVersion},
+        body:JSON.stringify({videoId, context:{client:{hl, gl, visitorData, ...profile.client}},
+          playbackContext:{contentPlaybackContext:{signatureTimestamp:Number(sts+'001'),html5Preference:'HTML5_PREF_WANTS'}}}),
+      });
+      if (!response.ok || !current()) return;
+      const data = await response.json();
+      if (!matches(data) || !current() || !matches(player()?.getPlayerResponse?.())) return;
+      const formats = (data.streamingData?.adaptiveFormats || []).slice(0,500)
+        .filter(format => format.url && !format.drmFamilies)
+        .map(({itag,url,mimeType,width,height,fps,contentLength,bitrate,qualityLabel,initRange,indexRange,
+          audioTrack,audioSampleRate,audioChannels}) => ({itag,url,mimeType,width,height,fps,contentLength,
+          bitrate,qualityLabel,initRange,indexRange,audioTrack,audioSampleRate,audioChannels}));
+      const { title, author, lengthSeconds, isLive } = data.videoDetails;
+      const tracks = active.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+      reply.player = {
+        playabilityStatus:{status:'OK'}, videoDetails:{videoId,title,author,lengthSeconds,isLive},
+        streamingData:{adaptiveFormats:formats, hlsManifestUrl:data.streamingData?.hlsManifestUrl},
+        captions:{playerCaptionsTracklistRenderer:{captionTracks:tracks.slice(0,200).map(
+          ({vssId, name, languageCode, kind, isTranslatable}) => ({vssId, name, languageCode, kind, isTranslatable}))}},
+      };
+    } catch {
+      // Never forward page exceptions, which can contain signed addresses.
+    } finally {
+      clearTimeout(timeout);
+      if (current()) {
+        sessionRequest = null;
+        post(reply);
+      }
+    }
+  }
   let lastSkip = '';
   let lastSkipAt = 0;
   let lastReady = null;
@@ -97,6 +176,7 @@ export const MEDIA_BRIDGE = String.raw`
   function tick() {
     const videoId = id();
     if (owner !== videoId) {
+      cancelPlayback(sessionRequest?.id);
       owner = videoId; segments = []; nativeOwner = null; lastSkip = ''; lastLayout = '';
       if (lastReady?.id !== videoId) lastReady = null;
     }
@@ -139,6 +219,7 @@ export const MEDIA_BRIDGE = String.raw`
     }
   }
   window.__govueMedia = {
+    requestPlayback, cancelPlayback,
     configure(value) { settings = {...settings,...value}; tick(); },
     sponsors(videoId,value) { if (videoId===id()) segments=value; },
     native(videoId,enabled) {

@@ -109,8 +109,9 @@ pub use ai::{
     install_ai_platform, install_chat_notification_platform,
 };
 pub use extraction::{
-    ExtractionHeader, ExtractionHttp, ExtractionReply, ExtractionRequest, install_extraction_http,
-    register_caption_page, resolve_caption_track, resolve_media_catalog,
+    ExtractionHeader, ExtractionHttp, ExtractionReply, ExtractionRequest, SessionMedia,
+    install_extraction_http, register_caption_page, resolve_caption_track, resolve_media_catalog,
+    session_player_request,
 };
 
 /// True when the selected video has its native startup ranges in memory.
