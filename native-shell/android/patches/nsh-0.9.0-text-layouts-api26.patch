@@ -1,6 +1,13 @@
 --- a/com/longbridge/nsh/TextLayouts.java
 +++ b/com/longbridge/nsh/TextLayouts.java
-@@ -506,5 +506,6 @@
+@@ -425,5 +425,6 @@
+         float lineWidth(Layout l, int line) {
++            if (android.os.Build.VERSION.SDK_INT < 29) return l.getLineWidth(line);
+             if (measuredLines < 0) measuredLines = measuresLines() ? 1 : 0;
+             if (measuredLines == 0 || l.getEllipsisCount(line) > 0) return l.getLineWidth(line);
+             return ((PrecomputedText) text).getWidth(l.getLineStart(line), l.getLineEnd(line));
+         }
+@@ -588,5 +589,6 @@
      static Layout geometry(Layout l) {
 -        if (l == null || !(l.getText() instanceof PrecomputedText)) return l;
 +        if (android.os.Build.VERSION.SDK_INT < 28 || l == null

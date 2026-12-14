@@ -1,6 +1,6 @@
 use nsh_core::{
     KeyboardTaps,
-    element::{Input, clipboard_string, input},
+    element::{Input, clipboard_text, input},
     prelude::*,
 };
 use nsh_extra::share::{ShareRequest, available as share_available, show as share};
@@ -340,7 +340,7 @@ impl ProviderView {
             .child(help(p, || "Import a GoVue provider configuration. It adds separate connections and model groups. Reconnect imported accounts and keys on this device.".into()))
             .child(action(p, "Paste configuration", move || {
                 spawn(async move {
-                    let value = clipboard_string().await;
+                    let value = clipboard_text().await;
                     if transfer.with_untracked(Option::is_some) {
                         transfer.set(Some(value));
                     }
@@ -391,7 +391,7 @@ impl ProviderView {
                 } else {
                     match core.ai::<Value>(json!({"op":"ai_export"})).await {
                         Ok(data) => {
-                            drop(set_clipboard(
+                            drop(set_clipboard_text(
                                 serde_json::to_string_pretty(&data)
                                     .unwrap_or_else(|_| data.to_string()),
                             ));

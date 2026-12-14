@@ -19,14 +19,15 @@ path = "src/ios_main.rs"
 [dependencies]
 govue-core = { path = "../../core" }
 govue-shell-runtime = { path = "../runtime" }
-nsh-about = { git = "https://github.com/kosumic/nsh-commons", tag = "v0.3.0" }
-nsh-base = { version = "=0.8.0", features = ["highlight", "math"] }
-nsh-core = "=0.8.0"
-nsh-extra = { version = "=0.8.0", features = ["share"] }
-nsh-longbridge = { git = "https://github.com/longbridge/nsh-longbridge", rev = "b159552b5532b9b9a870dc76c20e6e9ce1d46c45" }
-nsh-oauth2 = "=0.2.0"
-nsh-system-controls = "=0.2.0"
-nsh-tip-jar = { git = "https://github.com/kosumic/nsh-commons", tag = "v0.3.0" }
+nsh-about = { git = "https://github.com/kosumic/nsh-commons", rev = "1466f8417a123f6eb221c872e546d343aad8df01" }
+nsh-base = { version = "=0.9.0", features = ["highlight", "math"] }
+nsh-core = "=0.9.0"
+nsh-extra = { version = "=0.9.0", features = ["share"] }
+nsh-longbridge = { git = "https://github.com/longbridge/nsh-longbridge", rev = "a430e34fc24ef80eb630e0f2afe8a5a75974e771" }
+# The 0.3.0 release still enables QuickJS on both mobile platforms.
+nsh-oauth2 = { git = "https://github.com/native-shell/nsh-oauth2", rev = "fa8815672087e4e810374689d3faa980c5955a5f" }
+nsh-system-controls = "=0.3.0"
+nsh-tip-jar = { git = "https://github.com/kosumic/nsh-commons", rev = "1466f8417a123f6eb221c872e546d343aad8df01" }
 resvg = { version = "=0.46.0", default-features = false, features = ["system-fonts", "text"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -34,17 +35,13 @@ tokio = { version = "1", features = ["sync"] }
 url = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
-nsh-platform-android = { version = "=0.8.0", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
+nsh-platform-android = { version = "=0.9.0", default-features = false, features = ["shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "websocket", "updater", "svg"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 block2 = "0.6.2"
-nsh-platform-apple = "=0.8.0"
-nsh-platform-ios = { version = "=0.8.0", default-features = false, features = ["highlight", "svg"] }
+nsh-platform-apple = "=0.9.0"
+nsh-platform-ios = { version = "=0.9.0", default-features = false, features = ["highlight", "svg"] }
 objc2 = "0.6.5"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSKeyValueObserving", "NSObject", "NSString", "NSURL", "NSURLRequest"] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIResponder", "UIView"] }
-
-# Keep OAuth's native browser sessions without enabling the platforms' JS runtimes.
-[patch.crates-io]
-nsh-oauth2 = { path = "../vendor/nsh-oauth2" }

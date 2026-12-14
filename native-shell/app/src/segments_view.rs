@@ -1,7 +1,7 @@
 use govue_shell_runtime::{Chapter, WatchPlayback};
 use nsh_core::{
     PointerEvents, ResizeMode,
-    element::{ImageSrc, set_clipboard},
+    element::{ImageSrc, set_clipboard_text},
     prelude::*,
 };
 use nsh_extra::share::{ShareRequest, show as share};
@@ -125,7 +125,7 @@ pub fn segments_view(
                                         let link = link.clone();
                                         spawn(async move {
                                             if share(request).await.is_err() {
-                                                drop(set_clipboard(link));
+                                                drop(set_clipboard_text(link));
                                             }
                                         });
                                     })

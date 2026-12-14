@@ -568,7 +568,7 @@ impl ReaderView {
                 .px(px(20.0)),
             )
             .child(
-                virtual_list(
+                nsh_core::element::list(
                     move || indices.with(Vec::len),
                     move |row| {
                         let playback = playback.clone();
@@ -679,7 +679,7 @@ impl ReaderView {
                     }
                 }
                 Ok(content) => {
-                    drop(set_clipboard(content));
+                    drop(set_clipboard_text(content));
                     copied.set(true);
                 }
                 Err(reason) => error.set(Some(reason.to_string())),

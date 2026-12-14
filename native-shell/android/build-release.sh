@@ -34,9 +34,9 @@ GOVUE_NSH_ANDROID_JAVA=$(cargo metadata --offline --locked --format-version 1 \
           `nsh-platform-android-${android.version}`, "java");
         rmSync(host, { recursive: true, force: true });
         cpSync(join(dirname(android.manifest_path), "java"), host, { recursive: true });
-        // NSH 0.8.0 checks an API-28 class while supporting API 26.
+        // NSH 0.9.0 checks an API-28 class while supporting API 26.
         execFileSync("patch", ["--batch", "-p1", "-i",
-          resolve("native-shell/android/patches/nsh-0.8.0-text-layouts-api26.patch")], { cwd: host });
+          resolve("native-shell/android/patches/nsh-0.9.0-text-layouts-api26.patch")], { cwd: host });
         console.log(host);
       }
     ')

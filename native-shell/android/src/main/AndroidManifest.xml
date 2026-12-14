@@ -16,6 +16,12 @@
     <permission android:name="${applicationId}.internal.PIP" android:protectionLevel="signature" />
     <uses-permission android:name="${applicationId}.internal.PIP" />
     <queries>
+        <!-- nsh-oauth2 needs to resolve an HTTPS browser for Custom Tabs on Android 11+. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>

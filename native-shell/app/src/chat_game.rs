@@ -303,7 +303,7 @@ impl Games {
                                     match core.ai::<Value>(command).await {
                                         Ok(result) => {
                                             if let Some(text) = result["text"].as_str() {
-                                                drop(set_clipboard(text));
+                                                drop(set_clipboard_text(text));
                                                 copied.set(true);
                                                 timer(Duration::from_secs(2)).await;
                                                 copied.set(false);
