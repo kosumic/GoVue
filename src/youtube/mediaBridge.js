@@ -14,6 +14,60 @@ export const MEDIA_BRIDGE = String.raw`
   let segments = [];
   let nativeOwner = null;
   let sessionRequest;
+  let cover = null;
+  let startupDone = false;
+
+  function removeCover() {
+    if (!cover) return;
+    clearTimeout(cover.timeout);
+    if (cover.frame != null) cover.video.cancelVideoFrameCallback?.(cover.frame);
+    cover.node.remove();
+    cover = null;
+  }
+  function showStartup(videoId, p, video) {
+    if (startupDone) return;
+    if (cover && (cover.video !== video || cover.node.parentNode !== p)) removeCover();
+    if (!videoId || !video || location.pathname !== '/watch' || settings.nativePlayback ||
+        nativeOwner === videoId || p.matches('.ad-showing,.ad-interrupting,[data-govue-pip]')) {
+      removeCover();
+      return;
+    }
+    const currentId = p.getVideoData?.()?.video_id;
+    if (currentId && currentId !== videoId) {
+      removeCover();
+      return;
+    }
+    if (video.error || p.classList.contains('ytp-error') || (!cover && video.readyState >= 2)) {
+      startupDone = true;
+      removeCover();
+      return;
+    }
+    if (cover) return;
+    const node = document.createElement('div');
+    node.setAttribute('role', 'status');
+    node.setAttribute('aria-label', 'Loading video');
+    node.className = 'govue-video-startup';
+    node.style.backgroundImage = 'url("https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg")';
+    p.appendChild(node);
+    const entry = { video, node };
+    cover = entry;
+    const finish = () => {
+      if (cover !== entry) return;
+      startupDone = true;
+      removeCover();
+    };
+    // Keep the thumbnail until the first frame reaches the compositor.
+    entry.frame = video.requestVideoFrameCallback?.(finish);
+    entry.timeout = setTimeout(finish, 12000);
+  }
+  function startupEvent(event) {
+    if (event.type === 'loadstart') {
+      if (event.target === player()?.querySelector('video')) tick();
+    } else if (event.target === cover?.video && (event.type === 'error' || cover.frame == null)) {
+      startupDone = true;
+      removeCover();
+    }
+  }
   // YouTube's first-party player API also expects an origin-bound signature.
   // It is created and used in this document, never sent to the native bridge.
   async function playerHeaders() {
@@ -166,6 +220,13 @@ export const MEDIA_BRIDGE = String.raw`
     return Reflect.apply(send,this,args);
   };
   const adStyle = 'html[data-govue-adblock="true"] :is(#masthead-ad,#player-ads,ytd-ad-slot-renderer,ytm-ad-slot-renderer,ad-slot-renderer,ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,ytm-promoted-sparkles-web-renderer,ytm-companion-ad-renderer,ytm-app-promo-renderer,ytm-app-install-ad-renderer,yt-mealbar-promo-renderer,ytm-open-in-app-renderer,.ytp-ad-overlay-container,.video-ads.ytp-ad-module,[data-govue-app-promo]){display:none!important}';
+  const startupStyle = [
+    '.govue-video-startup{position:absolute;inset:0;z-index:1;pointer-events:none;background:center/cover no-repeat black;display:grid;place-items:center}',
+    '.govue-video-startup::before{content:"";position:absolute;inset:0;background:rgb(0 0 0 / 30%)}',
+    '.govue-video-startup::after{content:"";position:relative;width:28px;height:28px;border:3px solid rgb(255 255 255 / 40%);border-top-color:white;border-radius:50%;animation:govue-spin 1s linear infinite}',
+    '@keyframes govue-spin{to{transform:rotate(1turn)}}',
+    '@media(prefers-reduced-motion:reduce){.govue-video-startup::after{animation:none}}',
+  ].join('');
   function reportReady(videoId, p) {
     const transport = window.__govuePageTransport;
     if (!videoId || typeof transport?.postMessage !== 'function') return;
@@ -182,6 +243,8 @@ export const MEDIA_BRIDGE = String.raw`
   function tick() {
     const videoId = id();
     if (owner !== videoId) {
+      removeCover();
+      startupDone = false;
       cancelPlayback(sessionRequest?.id);
       owner = videoId; segments = []; nativeOwner = null; lastSkip = ''; lastLayout = '';
       if (lastReady?.id !== videoId) lastReady = null;
@@ -191,7 +254,7 @@ export const MEDIA_BRIDGE = String.raw`
       root.dataset.govueAdblock = String(settings.adBlock);
       root.dataset.govueNativePlayer = String(!!videoId && nativeOwner === videoId);
       if (!document.getElementById('govue-ad-rules')) {
-        const style = document.createElement('style'); style.id = 'govue-ad-rules'; style.textContent = adStyle + '\nhtml[data-govue-native-player="true"] #movie_player{opacity:0!important}'; root.appendChild(style);
+        const style = document.createElement('style'); style.id = 'govue-ad-rules'; style.textContent = adStyle + startupStyle + '\nhtml[data-govue-native-player="true"] #movie_player{opacity:0!important}'; root.appendChild(style);
       }
       for (const control of document.querySelectorAll('ytm-mobile-topbar-renderer :is(a,button,[role="button"]),ytm-mobile-topbar :is(a,button,[role="button"]),ytm-mobile-app-bar :is(a,button,[role="button"])')) {
         const label=(control.getAttribute('aria-label')||control.textContent||'').trim().toLowerCase();
@@ -201,6 +264,7 @@ export const MEDIA_BRIDGE = String.raw`
     }
     const p = player();
     const video = p?.querySelector('video');
+    showStartup(videoId, p, video);
     reportLayout();
     if (!p || !video) return;
     reportReady(videoId, p);
@@ -242,6 +306,8 @@ export const MEDIA_BRIDGE = String.raw`
   window.visualViewport?.addEventListener('scroll',scheduleLayout,{passive:true});
   document.addEventListener('loadedmetadata',reportMediaChange,true);
   document.addEventListener('durationchange',reportMediaChange,true);
+  for (const event of ['loadstart','loadeddata','playing','error']) document.addEventListener(event,startupEvent,true);
+  window.addEventListener('pagehide',removeCover);
   // An in-page URL update can retire the native document even when YouTube
   // keeps the same video and bounds. Republish both for the new document.
   window.addEventListener('govueDocumentChanged', () => { lastLayout = ''; lastReady = null; tick(); });

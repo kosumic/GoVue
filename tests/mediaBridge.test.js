@@ -6,7 +6,7 @@ import { MEDIA_BRIDGE } from '../src/youtube/mediaBridge.js';
 const videoId = 'abcdefghijk';
 const otherVideoId = '0123456789a';
 
-function setup({ bound = true } = {}) {
+function setup({ bound = true, requestFrame } = {}) {
   const dom = new JSDOM('<!doctype html><div id="movie_player"><video></video></div><section id="comments"></section>', {
     url: `https://m.youtube.com/watch?v=${videoId}`, runScripts: 'outside-only', pretendToBeVisual: true,
   });
@@ -21,6 +21,7 @@ function setup({ bound = true } = {}) {
   if (bound) window.__govuePageTransport = transport;
   window.fetch = async () => { throw Error('Layout tracking must not request media'); };
   window.HTMLMediaElement.prototype.pause = () => {};
+  if (requestFrame) window.HTMLVideoElement.prototype.requestVideoFrameCallback = requestFrame;
   player.pauseVideo = () => {};
   player.getPlayerResponse = () => ({ videoDetails: { videoId } });
   player.getBoundingClientRect = () => rect;
@@ -30,6 +31,57 @@ function setup({ bound = true } = {}) {
     occlude: value => { occluded = value; },
     layout: () => messages.filter(m => m.type === 'playerLayout').at(-1), close: () => window.close() };
 }
+
+test('watch startup shows the selected thumbnail until the first frame, only once', () => {
+  let present;
+  const env = setup({ requestFrame: callback => { present = callback; return 1; } });
+  try {
+    const { player, window } = env;
+    const video = player.querySelector('video');
+    const loading = () => player.querySelector('[role="status"]');
+    const style = window.getComputedStyle(loading());
+    assert.ok(style.backgroundImage.includes('/vi/' + videoId + '/'));
+    assert.equal(style.pointerEvents, 'none');
+    video.dispatchEvent(new window.Event('loadeddata'));
+    assert.ok(loading(), 'a decoded frame has not necessarily been presented');
+    present();
+    assert.equal(loading(), null);
+    video.dispatchEvent(new window.Event('waiting'));
+    window.__govueMedia.configure({});
+    assert.equal(loading(), null, 'buffering must not cover a playing video again');
+  } finally { env.close(); }
+});
+
+test('a delayed frame from the previous watch page cannot dismiss the next thumbnail', () => {
+  const frames = [];
+  const env = setup({ requestFrame: callback => frames.push(callback) });
+  try {
+    const { player, window } = env;
+    const loading = () => player.querySelector('[role="status"]');
+    window.history.pushState({}, '', '/watch?v=' + otherVideoId);
+    window.dispatchEvent(new window.Event('govueDocumentChanged'));
+    frames[0]();
+    assert.ok(loading().style.backgroundImage.includes('/vi/' + otherVideoId + '/'));
+    player.querySelector('video').dispatchEvent(new window.Event('error'));
+    assert.equal(loading(), null);
+    window.__govueMedia.configure({});
+    assert.equal(loading(), null);
+  } finally { env.close(); }
+});
+
+test('startup yields to native playback and falls back to loaded data without frame callbacks', () => {
+  const env = setup();
+  try {
+    const { player, window } = env;
+    const loading = () => player.querySelector('[role="status"]');
+    window.__govueMedia.native(videoId, true);
+    assert.equal(loading(), null);
+    window.__govueMedia.native(videoId, false);
+    assert.ok(loading());
+    player.querySelector('video').dispatchEvent(new window.Event('loadeddata'));
+    assert.equal(loading(), null);
+  } finally { env.close(); }
+});
 
 test('reports the current video as soon as the transport binds or its metadata arrives', () => {
   const env = setup({ bound: false });

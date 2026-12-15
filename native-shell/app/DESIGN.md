@@ -1,5 +1,13 @@
 # Shared native controls
 
+## Web video startup
+
+The watch page shows the selected video's thumbnail inside the player while
+the first frame loads. A white ring turns once per second over a dimmed image
+in both themes. Reduced motion keeps the ring still. The cover accepts no
+input and disappears immediately on the first frame, error, or navigation.
+Buffering and seeking after startup use YouTube's own controls.
+
 ## Learning card caption controls
 
 The native card surface owns a bounded, scrollable caption footer in chat and
