@@ -23,6 +23,7 @@ struct State {
 struct Owner {
     id: String,
     generation: u64,
+    web: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -72,9 +73,10 @@ impl Pip {
             let watch = watch.clone();
             move || {
                 watch
-                    .video()
+                    .media_video()
                     .filter(|_| !watch.remote())
                     .map(|video| Owner {
+                        web: watch.web_owner() == Some(video.generation),
                         id: video.video_id,
                         generation: video.generation,
                     })
@@ -92,7 +94,7 @@ impl Pip {
             tx,
         };
         let watched = pip.watch.clone();
-        let playing = computed(move || watched.status().is_some_and(|status| status.playing));
+        let playing = computed(move || watched.media_status().is_some_and(|status| status.playing));
         let queue_snapshot = queue.signal();
         let allowed = computed({
             let supported = pip.supported;
@@ -196,7 +198,7 @@ impl Pip {
             if request.owner != self.scope.get_untracked() {
                 continue;
             }
-            let playing = self.watch.status();
+            let playing = self.watch.media_status();
             let action = if request.action == "audio_complete" {
                 "snapshot"
             } else {
@@ -218,13 +220,16 @@ impl Pip {
                 continue;
             }
             if let Some(owner) = request.owner {
-                if renderer != Some((owner.generation, state.audio_only)) {
+                if !owner.web && renderer != Some((owner.generation, state.audio_only)) {
                     renderer = Some((owner.generation, state.audio_only));
                     self.watch
                         .player()
                         .enable_video(owner.generation, !state.audio_only);
                 }
                 match state.perform.as_str() {
+                    action @ ("play" | "pause" | "replay") if owner.web => {
+                        self.watch.web_control(owner.generation, action, 0.0)
+                    }
                     "play" => self.watch.player().play(owner.generation),
                     "pause" => self.watch.player().pause(owner.generation),
                     "replay" => {
@@ -265,10 +270,13 @@ impl Pip {
                 let bounds = frame();
                 let owner = pip.scope.get().filter(|owner|owner.id == state.video_id);
                 let active = can_present() || pip.mode.get();
+                // The web video stays in this Activity. Its bounds improve the
+                // animation but may be missing while YouTube replaces its layout.
+                let visible = bounds.visible || owner.as_ref().is_some_and(|owner| owner.web);
                 json!({
                     "videoId":state.video_id,"generation":owner.as_ref().map(|owner|owner.generation),
                     "available":state.available && owner.is_some(),
-                    "autoEnter":state.auto_enter && owner.is_some() && active && bounds.visible,
+                    "autoEnter":state.auto_enter && owner.is_some() && active && visible,
                     "actions":state.actions,
                     "frame":(bounds.visible && !pip.mode.get()).then_some(json!({
                         "left":bounds.left,"top":bounds.top,"width":bounds.width,"height":bounds.height

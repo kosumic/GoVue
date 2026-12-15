@@ -50,10 +50,10 @@ pub fn now_playing(
                     Value::Null
                 }
             };
-            let Some(video) = watch.video() else {
+            let Some(video) = watch.media_video() else {
                 return undisplayed();
             };
-            let Some(status) = watch.status() else {
+            let Some(status) = watch.media_status() else {
                 return undisplayed();
             };
             let (previous, next) = queue.with(|queue| {
@@ -84,10 +84,18 @@ pub fn now_playing(
             let Ok(action) = Control::deserialize(&event.data) else {
                 return;
             };
-            let Some(video) = controls.video() else {
+            let Some(video) = controls.media_video() else {
                 return;
             };
             if action.generation != video.generation || action.video != video.video_id {
+                return;
+            }
+            if controls.web_owner() == Some(video.generation)
+                && matches!(action.action.as_str(), "play" | "pause" | "seek")
+            {
+                if action.action != "play" || can_resume.get() {
+                    controls.web_control(video.generation, &action.action, action.position);
+                }
                 return;
             }
             match action.action.as_str() {

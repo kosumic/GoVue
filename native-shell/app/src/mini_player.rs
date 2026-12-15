@@ -381,7 +381,7 @@ impl MiniPlayer {
                                         )
                                         .child(dynamic(move || {
                                             let playback = playback.clone();
-                                            let status = shown.status();
+                                            let status = shown.media_status();
                                             let playing = status
                                                 .as_ref()
                                                 .is_some_and(|status| status.playing);

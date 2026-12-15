@@ -1,7 +1,9 @@
 package io.github.kaminarios.govue.shell;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.os.Trace;
@@ -84,7 +86,7 @@ public final class BrowserTab implements NshComponent {
     private final NshComponentContext context;
     private final StartupTrace startup;
     private final FrameLayout container;
-    private WebView web;
+    private PlaybackWebView web;
     private ScriptHandler documentStart;
     private String address;
     private String documentStartAddress;
@@ -95,6 +97,7 @@ public final class BrowserTab implements NshComponent {
     private boolean bridgeReady;
     private long generation;
     private boolean active;
+    private boolean mini;
     private boolean loading;
     private boolean failed;
     private boolean contentPainted;
@@ -116,8 +119,29 @@ public final class BrowserTab implements NshComponent {
         startup.mark("GoVue startup: browser component mount");
         container = new FrameLayout(context.getContext()) {
             @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, heightSpec);
+                if (web == null) return;
+                int width = getMeasuredWidth(), height = getMeasuredHeight();
+                float scale = 1f;
+                // YouTube repeatedly pauses playback in a tiny viewport. Lay
+                // out the existing page at phone size, then fit it into PiP.
+                if (active && web.owner != 0 && width > 0 && height > 0
+                        && (mini || getContext() instanceof Activity activity && activity.isInPictureInPictureMode())) {
+                    float shortSide = 400f * getResources().getDisplayMetrics().density;
+                    scale = Math.max(1f, Math.min(4f, shortSide / Math.min(width, height)));
+                    if (scale > 1f) {
+                        web.measure(MeasureSpec.makeMeasureSpec(Math.round(width * scale), MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(Math.round(height * scale), MeasureSpec.EXACTLY));
+                    }
+                }
+                web.setScaleX(1f / scale);
+                web.setScaleY(1f / scale);
+            }
+
+            @Override
             public boolean dispatchTouchEvent(MotionEvent event) {
-                return active && super.dispatchTouchEvent(event);
+                return active && !mini && super.dispatchTouchEvent(event);
             }
         };
     }
@@ -145,9 +169,14 @@ public final class BrowserTab implements NshComponent {
             boolean visibilityChanged = active != Boolean.TRUE.equals(input.get("active"));
             boolean scriptChanged = !script.equals(configuration);
             active = Boolean.TRUE.equals(input.get("active"));
+            boolean compact = Boolean.TRUE.equals(input.get("mini"));
+            if (mini != compact) {
+                mini = compact;
+                container.requestLayout();
+            }
             configuration = script;
             container.setAlpha(active ? 1 : 0);
-            container.setImportantForAccessibility(active ? FrameLayout.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            container.setImportantForAccessibility(active && !mini ? FrameLayout.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                     : FrameLayout.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             if (web == null) {
                 startIfReady();
@@ -158,6 +187,7 @@ public final class BrowserTab implements NshComponent {
                 }
                 if (visibilityChanged) {
                     evaluate(visibilityScript());
+                    web.updatePlaybackVisibility();
                     reportFirstPaint();
                 }
             }
@@ -175,7 +205,7 @@ public final class BrowserTab implements NshComponent {
     private void open(String url) {
         if (urlPolicy(url) != INTERNAL) return;
         try (var ignored = StartupTrace.section("GoVue startup: WebView create")) {
-            web = new WebView(context.getContext());
+            web = new PlaybackWebView();
         }
         try (var ignored = StartupTrace.section("GoVue startup: WebView configure")) {
             preferHttp3();
@@ -297,6 +327,70 @@ public final class BrowserTab implements NshComponent {
         String origin = "https://" + url.getHost();
         return "https".equals(url.getScheme()) && url.getUserInfo() == null
                 && (url.getPort() == -1 || url.getPort() == 443) && ORIGINS.contains(origin) ? origin : "";
+    }
+
+    // Window visibility and tab selection are different. Keep the one playing
+    // watch document running on Home/lock, but never keep a discarded tab alive.
+    private final class PlaybackWebView extends WebView {
+        private long owner;
+        private boolean background;
+        private boolean hidden;
+
+        PlaybackWebView() {
+            super(BrowserTab.this.context.getContext());
+            setPivotX(0);
+            setPivotY(0);
+        }
+
+        void observe(long next, String video, boolean allowBackground) {
+            boolean changed = owner != next || background != allowBackground;
+            owner = next;
+            background = allowBackground;
+            if (owner == 0) {
+                evaluate("window.__govueWeb?.stop();");
+            } else {
+                evaluate("window.__govueWeb?.watch(" + owner + "," + JSONObject.quote(video) + ");");
+            }
+            if (changed) {
+                container.requestLayout();
+                updatePlaybackVisibility();
+            }
+        }
+
+        private boolean canContinue() {
+            return active && owner != 0 && background;
+        }
+
+        void updatePlaybackVisibility() {
+            boolean keep = canContinue();
+            setRendererPriorityPolicy(keep ? RENDERER_PRIORITY_IMPORTANT : RENDERER_PRIORITY_BOUND, !keep);
+            super.onWindowVisibilityChanged(keep ? VISIBLE : getWindowVisibility());
+            publishWindowState();
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(canContinue() ? VISIBLE : visibility);
+            if (web == this) publishWindowState();
+        }
+
+        private void publishWindowState() {
+            boolean wasHidden = hidden;
+            hidden = getWindowVisibility() != VISIBLE;
+            removeCallbacks(checkInterruption);
+            if (owner == 0) return;
+            evaluate("window.__govueWeb?.visibility(" + owner + "," + hidden + "," + canContinue() + ");");
+            // A single transition check, never a loop which fights media buttons.
+            if (!wasHidden && hidden && canContinue()) postDelayed(checkInterruption, 2500);
+        }
+
+        private final Runnable checkInterruption = () -> {
+            if (web != this || !hidden || !canContinue()) return;
+            AudioManager audio = getContext().getSystemService(AudioManager.class);
+            if (audio != null && audio.getMode() == AudioManager.MODE_NORMAL && !audio.isMusicActive()) {
+                evaluate("window.__govueWeb?.recover(" + owner + ");");
+            }
+        };
     }
 
     private String visibilityScript() {
@@ -498,6 +592,7 @@ public final class BrowserTab implements NshComponent {
     }
 
     private void updateAddress(String url) {
+        if (web != null && web.owner != 0) web.observe(0, "", false);
         address = url;
         generation = Math.max(generation + 1, System.currentTimeMillis());
         if (urlPolicy(url) == INTERNAL) emitNavigation();
@@ -561,6 +656,12 @@ public final class BrowserTab implements NshComponent {
             prefetchWatch(url);
         } else if (name.equals("back") && web != null && web.canGoBack()) {
             web.goBack();
+        } else if (name.equals("webPlayback") && web != null && args instanceof Map<?, ?> input
+                && input.get("generation") instanceof Number revision && revision.longValue() == generation
+                && address != null && address.equals(input.get("url"))
+                && input.get("owner") instanceof Number owner
+                && input.get("video") instanceof String video && video.matches("[A-Za-z0-9_-]{11}")) {
+            web.observe(owner.longValue(), video, Boolean.TRUE.equals(input.get("background")));
         } else if (name.equals("inject") && args instanceof Map<?, ?> input
                 && input.get("generation") instanceof Number revision && revision.longValue() == generation
                 && address != null && address.equals(input.get("url"))
@@ -574,6 +675,7 @@ public final class BrowserTab implements NshComponent {
         prefetch = null;
         prefetchedAddress = null;
         if (web == null) return;
+        web.removeCallbacks(web.checkInterruption);
         WebView previous = web;
         web = null;
         token = null;

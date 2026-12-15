@@ -115,6 +115,10 @@ fn root(name: &str) -> String {
     call(&root, json!({"op":"browser_state"}));
     call(
         &root,
+        json!({"op":"media_settings","settings":{"nativePlayback":true}}),
+    );
+    call(
+        &root,
         json!({"op":"browser_document","id":1,"generation":7,"url":SEARCH}),
     );
     root
@@ -155,6 +159,14 @@ fn launch_preparation(control: &Control) {
     let root = root.to_str().unwrap();
     let launch =
         |text: &str| json!({"op":"extract_launch","requestId":"prepare:media","text":text});
+    assert_eq!(
+        call(root, launch("https://youtu.be/launchVid01"))["prepared"],
+        false
+    );
+    call(
+        root,
+        json!({"op":"media_settings","settings":{"nativePlayback":true}}),
+    );
     for text in [
         "",
         "https://example.org/watch?v=launchVid01",
@@ -185,7 +197,7 @@ fn launch_preparation(control: &Control) {
     );
     call(
         root,
-        json!({"op":"media_settings","settings":{"adBlock":false,"backgroundPlayback":false,"autoPip":false}}),
+        json!({"op":"media_settings","settings":{"nativePlayback":false}}),
     );
     assert_eq!(
         call(root, launch("https://youtu.be/launchVid02"))["prepared"],
@@ -196,6 +208,17 @@ fn launch_preparation(control: &Control) {
         0,
         "Disabled native playback must not prefetch"
     );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn web_playback_skips_native_preparation_even_with_ad_blocking() {
+    let root = root("web");
+    call(
+        &root,
+        json!({"op":"media_settings","settings":{"nativePlayback":false,"adBlock":true}}),
+    );
+    assert_eq!(call(&root, prepare("webVid00001"))["prepared"], false);
     fs::remove_dir_all(root).unwrap();
 }
 

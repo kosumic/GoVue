@@ -145,8 +145,8 @@ GOVUE_PREVIEW=1 bash native-shell/ios/build-release.sh simulator
 The simulator bundle is at
 `native-shell/ios/build/iphonesimulator/GoVue.app`. The iOS host uses the
 shared Rust browser, player controls, captions, and Chat screens. The retained
-WKWebView supplies the watch-page layout, and Native Shell's AVPlayer plays the
-HLS source planned by GoVue's Rust core.
+WKWebView plays online videos by default. With native playback selected,
+AVPlayer plays the HLS source planned by GoVue's Rust core.
 `Core::ios()` resolves the original `Application Support/LingoPlay/transcripts`
 directory within the app sandbox.
 Use `bash native-shell/ios/build-release.sh device` for the unsigned device
@@ -171,6 +171,28 @@ mounted while a GoVue screen covers it.
 active video, and pending request before applying messages to Rust state.
 `BrowserTab::inject` targets a single document generation. The app handles
 external links and errors using the corresponding browser events.
+
+On Android, `WatchPlayback` subscribes to playback in the active YouTube
+document. The web subscription has its own generation. PiP and the Android
+media session use `media_video()` and `media_status()` to control either
+player. The native surface, extractor and stream menu continue to use
+`video()` and `status()` exclusively. In web PiP the same WebView stays
+active, with the video filling the window until PiP exits. Android scales
+the page to fit the floating window because YouTube can repeatedly pause
+a player laid out at the window's small dimensions. The in-app mini-player
+uses the same sizing and video-only presentation. The suspended watch tab
+retains playback while the selected tab handles browsing and captions.
+Other inactive tabs pause. Navigation within the watch tab and player
+handoffs retire the subscription.
+
+To check Android playback on a device, play a signed-in watch page and
+press Back. Confirm that the mini-player keeps advancing while the page
+underneath scrolls. Drag it, expand it and check playback continuity.
+Press Home. Confirm the video keeps advancing in PiP, pause and resume it,
+then expand the window and check the original watch page. Repeat with
+picture-in-picture disabled and background playback enabled. Audio should
+continue on Home and respond to the system media controls. With both
+settings off, leaving the app should pause playback.
 
 Create one `CaptionPage` beside `Core` in the app root and pass it to each tab
 view. Select the active tab with `CaptionPage::select`. The adapter delivers

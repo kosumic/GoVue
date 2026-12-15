@@ -96,12 +96,14 @@ export const MEDIA_BRIDGE = String.raw`
   let lastSkipAt = 0;
   let lastReady = null;
   let lastLayout = '';
+  let layoutTransport;
   let layoutFrame = 0;
   let observedPlayer = null;
   const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleLayout) : null;
   function reportLayout() {
     const videoId = id();
-    if (!videoId || nativeOwner !== videoId || document.visibilityState === 'hidden') return;
+    const transport = window.__govuePageTransport;
+    if (!videoId || !transport || document.visibilityState === 'hidden') return;
     const p = player();
     if (p !== observedPlayer) { resizeObserver?.disconnect(); if (p) resizeObserver?.observe(p); observedPlayer = p; }
     const viewport = window.visualViewport;
@@ -119,7 +121,7 @@ export const MEDIA_BRIDGE = String.raw`
     let visible = x2 > x1 && y2 > y1;
     // A native view cannot be covered by a page drawer. Yield its touches and
     // surface when a YouTube comment panel/menu overlaps the video's slot.
-    if (visible && document.elementFromPoint) {
+    if (nativeOwner === videoId && visible && document.elementFromPoint) {
       const dx = Math.min(12, (x2 - x1) / 4), dy = Math.min(12, (y2 - y1) / 4);
       const points = [[(x1+x2)/2,(y1+y2)/2],[x1+dx,y1+dy],[x2-dx,y1+dy],[x1+dx,y2-dy],[x2-dx,y2-dy]];
       visible = points.every(([x,y]) => {
@@ -129,7 +131,11 @@ export const MEDIA_BRIDGE = String.raw`
     }
     const layout = { left, top, width, height, viewportWidth, viewportHeight, visible };
     const key = JSON.stringify(layout);
-    if (key !== lastLayout) { lastLayout = key; post({type:'playerLayout',videoId,layout}); }
+    if (key !== lastLayout || transport !== layoutTransport) {
+      layoutTransport = transport;
+      lastLayout = key;
+      post({type:'playerLayout',videoId,layout});
+    }
   }
   function scheduleLayout() {
     if (!layoutFrame) layoutFrame = requestAnimationFrame(() => { layoutFrame = 0; reportLayout(); });
@@ -198,7 +204,7 @@ export const MEDIA_BRIDGE = String.raw`
     reportLayout();
     if (!p || !video) return;
     reportReady(videoId, p);
-    if (nativeOwner === videoId) { if (!video.paused) { p.pauseVideo?.(); video.pause(); } return; }
+    if (videoId && nativeOwner === videoId) { if (!video.paused) { p.pauseVideo?.(); video.pause(); } return; }
     const adPlayer = document.querySelector('.ad-showing,.ad-interrupting');
     const advertising = !!adPlayer;
     if (settings.adBlock && advertising) {
@@ -236,7 +242,10 @@ export const MEDIA_BRIDGE = String.raw`
   window.visualViewport?.addEventListener('scroll',scheduleLayout,{passive:true});
   document.addEventListener('loadedmetadata',reportMediaChange,true);
   document.addEventListener('durationchange',reportMediaChange,true);
-  document.addEventListener('yt-navigate-finish',tick);
+  // An in-page URL update can retire the native document even when YouTube
+  // keeps the same video and bounds. Republish both for the new document.
+  window.addEventListener('govueDocumentChanged', () => { lastLayout = ''; lastReady = null; tick(); });
+  document.addEventListener('yt-navigate-finish', () => { lastLayout = ''; tick(); });
   tick();
 })();
 true;

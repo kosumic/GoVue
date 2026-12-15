@@ -62,6 +62,7 @@ pub enum BrowserEvent {
 
 pub struct BrowserOptions {
     pub active: bool,
+    pub mini: bool,
     pub bottom_inset: f64,
     pub settings: Map<String, Value>,
 }
@@ -110,7 +111,7 @@ impl BrowserTab {
                     window.__govueBrowser?.configure({settings});\n\
                     window.__govueBrowser?.setBottomInset({inset});"
                 );
-                json!({"active": options.active, "script": script})
+                json!({"active": options.active, "mini":options.mini, "script": script})
             })
             .on_native_event(move |event: &NativeEvent| {
                 if event.name.as_ref() == "browser"
@@ -174,6 +175,18 @@ impl BrowserTab {
     #[cfg(target_os = "android")]
     pub fn prefetch_watch(&self, candidate: Value) {
         self.element.command("prefetchWatch", candidate);
+    }
+
+    pub(crate) fn web_playback(
+        &self,
+        document: &BrowserDocument,
+        video: &str,
+        owner: u64,
+        background: bool,
+    ) {
+        self.element.command("webPlayback", json!({
+            "generation":document.generation, "url":document.url, "video":video, "owner":owner, "background":background
+        }));
     }
 
     /// Evaluate only while the target YouTube document is current.

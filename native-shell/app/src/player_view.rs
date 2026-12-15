@@ -181,6 +181,41 @@ impl PlayerControls {
         self.menu.with(Option::is_some)
     }
 
+    /// Reserve a row below the WebView. YouTube owns all video gestures and controls.
+    pub fn web_tools(&self, settings: impl Fn() + 'static) -> View {
+        let p = self.palette;
+        let reader = self.reader.clone();
+        let current = self.reader.clone();
+        let chat = self.chat.clone();
+        view()
+            .flex_row()
+            .items_center()
+            .px_2()
+            .bg(move || p.background())
+            .child(ui::icon_button(p, SPARKLES, "Open AI chat", move || {
+                chat.show(current.snapshot().map(|doc| doc.video_id.clone()));
+            }))
+            .child(
+                press()
+                    .flex_1()
+                    .h(px(48.0))
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .label("Show transcript")
+                    .on_press(move |_: &PressEvent| reader.toggle())
+                    .child(ui::icon(TRANSCRIPT, 20.0, move || p.ink()))
+                    .child(
+                        text("Transcript")
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || p.ink()),
+                    ),
+            )
+            .child(ui::icon_button(p, SETTINGS, "GoVue settings", settings))
+    }
+
     pub fn error_view(&self) -> If {
         let watch = self.watch.clone();
         let controls = self.clone();
@@ -454,7 +489,11 @@ impl PlayerControls {
                 move || options.preference_menu(bounds),
             ))
             .child(when(
-                move || menu.get() == Some(Menu::Queue) && bounds.get().visible && !in_pip.get(),
+                move || {
+                    menu.get() == Some(Menu::Queue)
+                        && (bounds.get().visible || viewport.get().1)
+                        && !in_pip.get()
+                },
                 move || {
                     queue_sheet(
                         palette,
@@ -1403,7 +1442,19 @@ impl PlayerControls {
     }
 
     pub fn toggle(&self) {
-        if let Some(video) = self.watch.video() {
+        if let Some(owner) = self.watch.web_owner() {
+            let Some(status) = self.watch.media_status() else {
+                return;
+            };
+            let action = if status.playing {
+                "pause"
+            } else if status.state == "ended" {
+                "replay"
+            } else {
+                "play"
+            };
+            self.watch.web_control(owner, action, 0.0);
+        } else if let Some(video) = self.watch.video() {
             let player = self.watch.player();
             let status = self.watch.status();
             if status.as_ref().is_some_and(|status| status.playing) {

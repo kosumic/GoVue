@@ -41,6 +41,6 @@ pub use video::{
 };
 #[cfg(any(target_os = "android", target_os = "ios"))]
 pub use watch::{
-    AudioTrack, Chapter, PlaybackSelection, SponsorSegment, SubtitleTrack, VideoQuality,
-    WatchPlayback, WatchVideo,
+    AudioTrack, Chapter, MediaVideo, PlaybackSelection, SponsorSegment, SubtitleTrack,
+    VideoQuality, WatchPlayback, WatchVideo, WebPosition,
 };

@@ -122,13 +122,18 @@ fn playback_policy_owns_startup_manual_selection_and_async_generations() {
         call(fields)
     };
     action("select", json!({"videoId":"abcdefghijk"}));
-    let auto = json!({"owner":"abcdefghijk","ready":true,"foreground":true,"pending":false,"settings":{"adBlock":true}});
+    let auto = json!({"owner":"abcdefghijk","ready":true,"foreground":true,"pending":false,"settings":{"nativePlayback":true}});
     for (key, value) in [
         ("ready", json!(false)),
         ("foreground", json!(false)),
         ("pending", json!(true)),
         ("owner", json!("0123456789a")),
         ("settings", json!({})),
+        (
+            "settings",
+            json!({"adBlock":true,"backgroundPlayback":true,"autoPip":true}),
+        ),
+        ("settings", json!({"nativePlayback":false,"adBlock":true})),
     ] {
         let mut blocked = auto.clone();
         blocked[key] = value;

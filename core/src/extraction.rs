@@ -722,15 +722,8 @@ fn claim_preparation(jobs: &mut Jobs, root: &str, id: &str, request: &str, fresh
 
 // OS launches have no page document yet. Canonicalize their shared text in
 // Rust and use the same bounded, video-correlated slot as page preparation.
-fn launch_video(command: &Value, root: &str) -> Result<Option<String>> {
-    let settings = crate::player::preferences::settings(&json!({}), root)?;
-    if !["adBlock", "backgroundPlayback", "autoPip"]
-        .iter()
-        .any(|key| settings[key] == true)
-    {
-        return Ok(None);
-    }
-    Ok(crate::browser::dispatch(
+fn launch_video(command: &Value, root: &str) -> Option<String> {
+    crate::browser::dispatch(
         &json!({"op":"browser_shared_url","text":command["text"]}),
         root,
     )
@@ -743,7 +736,7 @@ fn launch_video(command: &Value, root: &str) -> Result<Option<String>> {
             .find(|(key, _)| key == "v")
             .map(|(_, id)| id.into_owned())
             .filter(|id| crate::video_id(id))
-    }))
+    })
 }
 
 fn runtime_tasks(root: &str, from_page: bool) -> Result<Value> {
@@ -875,8 +868,11 @@ pub(crate) fn dispatch(command: &Value, root: &str) -> Result<Value> {
         if request != PREPARATION_REQUEST {
             return Err("Invalid media preparation identity.".into());
         }
+        if crate::player::preferences::settings(&json!({}), root)?["nativePlayback"] != true {
+            return Ok(json!({"prepared":false}));
+        }
         let id = if op == "extract_launch" {
-            launch_video(command, root)?
+            launch_video(command, root)
         } else {
             crate::browser::preparation_video(command, root)
         };

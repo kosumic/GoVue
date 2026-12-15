@@ -50,6 +50,32 @@ test('reports the current video as soon as the transport binds or its metadata a
   } finally { env.close(); }
 });
 
+test('same-video navigation refreshes PiP bounds even if the page keeps its video element', () => {
+  const env = setup();
+  try {
+    const previous = env.layout();
+    env.messages.length = 0;
+    env.window.history.replaceState({}, '', '/watch?v=' + videoId + '&t=42');
+    env.window.dispatchEvent(new env.window.Event('govueDocumentChanged'));
+    assert.deepEqual(env.layout(), previous);
+    assert.ok(env.messages.some(message => message.type === 'mediaReady' && message.videoId === videoId));
+  } finally { env.close(); }
+});
+
+test('the web reader gets video bounds without hiding or pausing YouTube', () => {
+  const env = setup({ bound: false });
+  try {
+    const video = env.player.querySelector('video');
+    Object.defineProperty(video, 'paused', { value: false });
+    video.pause = env.player.pauseVideo = () => assert.fail('web video was paused');
+    env.bind();
+    env.window.__govueMedia.configure({ adBlock: true, autoPip: true, backgroundPlayback: true });
+    assert.notEqual(env.window.getComputedStyle(env.player).opacity, '0');
+    assert.equal(env.layout().videoId, videoId);
+    assert.equal(env.layout().layout.top + env.layout().layout.height, 273);
+  } finally { env.close(); }
+});
+
 test('reports the inline video slot and follows scrolling without resizing the page player', async () => {
   const env = setup();
   try {

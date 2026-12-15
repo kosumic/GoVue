@@ -4,11 +4,10 @@ Rust owns YouTube configuration parsing, player requests, caption-track selectio
 caption URLs, token protocol requests, validation, normalization and caches.
 `extract_start`, `extract_poll`, `extract_token` and `extract_release` expose a
 bounded asynchronous job so network waits never hold the shared core lock.
-Playback, captions and download resolution use this boundary. Playback and
-downloads start independently of the browsing renderer. Native playback can
-use the signed-in watch page after a guest rejection. Protected original
-captions can use the existing active YouTube page as a byte transport; no hidden
-YouTube page is created.
+Online videos play directly in the browsing WebView by default. The Rust
+extraction boundary handles optional native playback, captions and downloads.
+After a guest rejection, native playback can use the signed-in watch page.
+The active YouTube page can also fetch protected original captions.
 
 Android and iOS provide bounded HTTPS byte adapters with redirects, automatic
 cookie storage and disk caching disabled. Rust keeps the extraction's guest
@@ -106,13 +105,14 @@ Each pane follows its current visual row directly, leaving upcoming words in
 view rather than waiting for the next caption block or an animated scroll.
 Dragging suspends following and cancels pending alignment until following resumes.
 
-Reader highlights consume a separate UI clock sampled from native media time
-every 50 ms. Only words entering or leaving their source interval update; the
-caption list follows line changes and ignores unrelated owner renders. Sampling
-does not increase the player-control event rate or shift stored word timestamps.
-Seeking, line pauses and exports continue to use the source timing.
+While the reader is open, GoVue requests playback time from the active web
+video about every 200 ms. It checks the tab, document, origin, video and
+request before accepting each response. The page ignores a line pause after
+a seek or navigation. The native player supplies its own playback clock.
+Both modes use the original caption timestamps for highlighting and seeking.
 
-Tapping a video card starts media extraction before the watch page renders.
+With native playback enabled, a video card or shared link can start media
+extraction before the watch page renders.
 Rust validates the source tab, document generation, origin and selected watch
 URL before creating one preparation job per native store. Playback takes over
 that same job, including work still in flight, rather than starting another

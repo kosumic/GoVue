@@ -150,9 +150,9 @@ pub(crate) fn catalog() -> Value {
     };
     json!([
         {"id":"interface","title":"Interface","children":[{"key":"hapticStrength","title":"Haptic strength","kind":"slider"},{"key":"showDislikes","title":"Show dislikes","summary":"Sends video IDs to returnyoutubedislikeapi.com"},{"key":"showLikes","title":"Show likes","summary":"Sends video IDs to returnyoutubedislikeapi.com"},toggle("hideShorts","Hide Shorts")]},
-        {"id":"player","title":"Playback","children":[toggle("rememberPosition","Remember position"),toggle("rememberQuality","Remember video quality"),toggle("rememberSpeed","Remember speed"),toggle("rememberResize","Remember resize mode"),toggle("useOriginalTitle","Use original title")]},
+        {"id":"player","title":"Playback","children":[{"key":"nativePlayback","title":"Use native player","summary":"Use GoVue’s player for online videos. Downloads always use it."},toggle("rememberPosition","Remember position"),toggle("rememberQuality","Remember video quality"),toggle("rememberSpeed","Remember speed"),toggle("rememberResize","Remember resize mode"),toggle("useOriginalTitle","Use original title")]},
         {"id":"gesture","title":"Gestures","children":[gesture("Windowed","In embedded player"),gesture("Fullscreen","In fullscreen")]},
-        {"id":"background","title":"Background & mini player","children":[toggle("autoPip","Picture-in-picture"),toggle("miniPlayer","In-app mini player"),toggle("backgroundPlayback","Background playback")]},
+        {"id":"background","title":"Background & mini player","summary":"Web playback supports background audio and picture-in-picture on Android.","children":[toggle("autoPip","Picture-in-picture"),toggle("miniPlayer","In-app mini player"),toggle("backgroundPlayback","Background playback")]},
         {"id":"sponsorblock","title":"SponsorBlock","children":categories},
         {"id":"ai","title":"AI","summary":"Providers and models","kind":"nav"},
         {"id":"data","title":"Backup & restore","kind":"nav"},

@@ -596,7 +596,9 @@ impl ReaderView {
                             follow.set(true);
                             jump.update(|revision| *revision += 1);
                             if let Some(playback) = &playback {
-                                playback.seek(seconds);
+                                if let Some(line) = word_line() {
+                                    playback.seek(&line.video, seconds);
+                                }
                             } else if let Some((audio, line)) = line_audio.as_ref().zip(word_line())
                             {
                                 audio.play(line);

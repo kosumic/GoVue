@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Watch YouTube. Learn from every line.</strong><br>
-  Native playback, searchable captions, saved vocabulary, and AI conversations on Android and iOS.
+  YouTube playback, searchable captions, saved vocabulary, and AI conversations on Android and iOS.
 </p>
 
 <p align="center">
@@ -112,20 +112,27 @@ mockup as Whip, using Easy French's
 
 ## What you can do
 
-### Watch with native controls
+### Watch videos
 
-- Play videos in an embedded player, fullscreen, or a floating mini-player while
-  keeping YouTube comments and recommendations interactive.
-- Choose speed, quality, audio tracks, and captions; browse chapters and manage
-  the playback queue.
-- Continue with background audio and picture-in-picture through Media3 and AVPlayer.
-- Configure SponsorBlock categories, caption appearance, gestures, and playback
-  preferences in **Extensions**.
+- Online videos play in YouTube's web player using your in-app sign-in.
+  Use YouTube's controls for playback, quality, speed, and captions.
+- On Android, press Back from a playing video to keep watching while you
+  browse. Drag the mini-player to move it, pinch to resize it, or tap the
+  expand button to return to the watch page. Tap × to stop and close it.
+- Under **Extensions → Background & mini player**, configure the in-app
+  mini-player, picture-in-picture and background playback independently.
+  Press Home while playing to enter Android PiP. For audio without a floating
+  window, turn off PiP and leave background playback on. YouTube and Android
+  can still interrupt a background session.
+- Turn on **Extensions → Playback → Use native player** for GoVue's own video
+  controls. Downloads always use the native player.
+- Ad blocking and SponsorBlock also run with the web player. Configure
+  SponsorBlock categories and playback preferences in **Extensions**.
 
 ### Read along in two languages
 
-- Open **Transcript** from the player to search captions, follow playback, and
-  tap a line or a timed word to seek.
+- Open **Transcript** below the page or from the native player to search
+  captions, follow playback, and tap a line or a timed word to seek.
 - Compare up to two languages in equal-height panes. Search either language;
   copy and share include both.
 - Keep authored line breaks, emphasis, and Japanese pronunciation readings.
@@ -199,7 +206,7 @@ durable partial-download recovery after process termination remain open.
 Build GoVue using the [Android](#android) or [iOS](#ios) instructions.
 
 1. Open YouTube and choose a video with captions.
-2. Tap **Transcript** in the player. Select one or two languages and tap a caption
+2. Tap **Transcript** below the page. Select one or two languages and tap a caption
    to follow it in the video.
 3. Set your languages in **Extensions → Languages**, then hold a word in the
    reader to translate or save it.
@@ -214,17 +221,15 @@ compatible, and both `govue://` and `lingoplay://` links are supported.
 
 ## How it works
 
-YouTube's WebView supplies browsing, comments, subscriptions, and account pages.
-GoVue places its native player over the page's reported video bounds, keeping
-comments and recommendations interactive. The WebView stays mounted when the
-reader opens; embedded, fullscreen, and mini-player layouts share one mounted
-video surface.
+YouTube's WebView handles online playback, browsing, comments, subscriptions,
+and account pages. The page stays mounted when the reader opens. GoVue follows
+the active video's playback time and sends caption seeks and line pauses back
+to the same document.
 
-Playback, subtitles, and downloads use the Rust extractor independently of the
-browsing page. Platform adapters supply bounded HTTPS requests; isolated runtimes
-handle token challenges and signature code. The current guest extractor does not
-select formats requiring signature/throttle evaluation and has no page-extraction
-fallback. See [extraction](docs/extraction.md) for the protocol and limitations.
+With native playback enabled, GoVue places its player over the reported video
+bounds. Embedded, fullscreen, and mini-player layouts share one mounted video
+surface. Native streaming, caption processing, and downloads use the Rust
+extractor. See [extraction](docs/extraction.md) for the protocol and limitations.
 
 ### Data and connections
 
@@ -381,12 +386,13 @@ Chat, and mini-player. Shipping an update requires the original signing
 credentials. See the [porting inventory](PORTING.md#native-shell) for device
 coverage and remaining verification.
 
-Native playback first tries a guest request. If YouTube asks that client to
+Optional native playback first tries a guest request. If YouTube asks that client to
 sign in, GoVue can request streams through the signed-in watch page for the
 same video. The transcript reader can also get the list of caption tracks
 and the selected captions from that page. Cookies and account authorization
-stay in the WebView. Downloads still use guest access. Available formats and
-captions depend on YouTube.
+stay in the WebView. YouTube can still reject later native stream requests
+even when the page plays successfully. Downloads still use guest access.
+Available formats and captions depend on YouTube.
 
 ## Documentation
 

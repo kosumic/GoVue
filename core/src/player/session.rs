@@ -114,9 +114,7 @@ pub(crate) fn dispatch(command: &Value) -> Result<Value> {
                 && session.playback.is_null()
                 && session.preparation.is_none()
                 && !session.cooling()
-                && (settings["backgroundPlayback"] == true
-                    || settings["adBlock"] == true
-                    || settings["autoPip"] == true);
+                && settings["nativePlayback"] == true;
             if allowed {
                 session.retry = Some(Instant::now() + Duration::from_secs(30));
             }

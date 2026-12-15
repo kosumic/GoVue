@@ -2,10 +2,13 @@
 
 [Back to GoVue](../README.md)
 
-The player's **Transcript** and **AI** buttons appear beside the speed control.
-Choose video quality in the player's **Settings** menu.
-Transcript opens the reader; AI opens the same full-screen conversation workspace
-as **Chat** in the bottom navigation.
+Online videos use YouTube's web player by default. Tap **Transcript** below
+the page to open the reader or the sparkle button to open **Chat** for that
+video. YouTube's controls stay available above the reader.
+
+The gear below the page opens **Extensions**. Turn on **Playback → Use native
+player** for GoVue's video controls. In that mode, **Transcript** and **AI**
+appear beside the speed control.
 
 Opening a video starts loading its transcript in the background. The reader
 stays closed until you tap **Transcript**, then reuses the loaded captions or the

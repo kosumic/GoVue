@@ -83,7 +83,7 @@ impl Queue {
         });
         let video = computed({
             let watch = queue.watch.clone();
-            move || watch.video().map(|video| video.video_id)
+            move || watch.media_video().map(|video| video.video_id)
         });
         effect({
             let queue = queue.clone();
@@ -117,27 +117,27 @@ impl Queue {
 
     pub fn advance(&self, direction: &str, open: impl FnOnce(String) + 'static) {
         let watch = self.watch.clone();
-        let owner = watch.video();
+        let owner = watch.media_video();
         let ended = direction == "ended";
         self.request(
             direction,
             json!({}),
             Some(Box::new(move |result: QueueState| {
-                let current = watch.video();
+                let current = watch.media_video();
                 if owner.as_ref().map(|video| video.generation)
                     != current.as_ref().map(|video| video.generation)
                 {
                     return;
                 }
                 if ended && result.loop_mode == "repeat" {
-                    if let Some(video) = current {
+                    if let Some(video) = watch.video() {
                         let player = watch.player();
                         player.seek(video.generation, 0.0);
                         player.play(video.generation);
                     }
                 } else if let Some(item) = result.next {
                     let address = item.address();
-                    if let Some(video) = current {
+                    if let Some(video) = watch.video() {
                         watch.expect_queue_target(video.generation, &address);
                     }
                     open(address);
@@ -154,7 +154,7 @@ impl Queue {
         if value.get("videoId").is_none() {
             value["videoId"] = json!(
                 self.watch
-                    .video()
+                    .media_video()
                     .map_or_else(String::new, |video| video.video_id)
             );
         }

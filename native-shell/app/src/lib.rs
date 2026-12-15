@@ -480,6 +480,10 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
         move || browser.mini_active() && !pip_window.get()
     });
     let mini = mini_player::MiniPlayer::new(core.clone(), mini_active, width, height);
+    let mini_frame = computed({
+        let mini = mini.clone();
+        move || mini.frame()
+    });
     let fullscreen = player_window.presented;
     let immersive = computed(move || fullscreen.get() || pip_window.get());
     let reader_bottom_inset = computed(move || {
@@ -489,7 +493,43 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
             safe_area().bottom.0
         }
     });
-    let beside = computed(move || fullscreen.get() && width.get() > height.get());
+    let hide_browser = computed({
+        let watch = watch.clone();
+        move || fullscreen.get() || (pip_window.get() && watch.video().is_some())
+    });
+    effect({
+        let watch = watch.clone();
+        let owner = computed({
+            let watch = watch.clone();
+            move || watch.web_owner()
+        });
+        move || {
+            if let Some(owner) = owner.get() {
+                let action = if pip_window.get() || mini_active.get() {
+                    "pip"
+                } else {
+                    "inline"
+                };
+                watch.web_control(owner, action, 0.0);
+            }
+        }
+    });
+    let web_tools = computed({
+        let watch = watch.clone();
+        move || {
+            has_watch_page.get()
+                && !immersive.get()
+                && watch.video().is_none()
+                && !watch.preparing()
+                && watch.error().is_none()
+        }
+    });
+    let beside =
+        computed(move || (fullscreen.get() || web_tools.get()) && width.get() > height.get());
+    let web_split = computed({
+        let reader = watch_reader.clone();
+        move || web_tools.get() && beside.get() && reader.visible()
+    });
     effect({
         let watch = watch.clone();
         let window = player_window.clone();
@@ -575,6 +615,7 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
     let download_notice = downloads.notice;
     let download_export = downloads.export_view();
     let mini_controls = mini.view(watch.clone(), browser.clone(), queue, controls.clone());
+    let web_controls = controls.clone();
     let root = view()
         .flex_1()
         .pt(move || {
@@ -622,7 +663,33 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
                         palette.background()
                     }
                 })
-                .child(browser.view(immersive))
+                .child(
+                    view()
+                        .absolute()
+                        .inset(px(0.0))
+                        .right(move || {
+                            px(if web_split.get() {
+                                (width.get() * 0.4).min(400.0)
+                            } else {
+                                0.0
+                            })
+                        })
+                        .flex_col()
+                        .child(view().relative().flex_1().child(browser.view(
+                            hide_browser,
+                            web_tools,
+                            mini_frame,
+                        )))
+                        .child(when(
+                            move || web_tools.get(),
+                            move || {
+                                web_controls.web_tools(move || {
+                                    settings_screen
+                                        .set(Some(settings_view::SettingsScreen::Extensions))
+                                })
+                            },
+                        )),
+                )
                 .child(
                     view()
                         .absolute()
@@ -738,7 +805,7 @@ fn workspace(core: Core, watch: WatchPlayback) -> View {
         .child(chat_view.game_audio())
         .child(player_window.view())
         .child(pip.view(
-            move || watch.frame(width.get()),
+            move || watch.pip_frame(width.get()),
             move || can_present.get() || mini_active.get(),
         ));
     root.child(chat_view.camera())

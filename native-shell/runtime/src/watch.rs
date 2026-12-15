@@ -16,6 +16,8 @@ use crate::{
 
 #[cfg(target_os = "android")]
 mod preload;
+mod web;
+pub use web::MediaVideo;
 
 #[derive(Clone)]
 struct WatchDocument {
@@ -54,7 +56,24 @@ struct Attempt {
 
 struct PositionRequest {
     id: String,
-    send: oneshot::Sender<Option<f64>>,
+    send: oneshot::Sender<Position>,
+}
+
+#[derive(Deserialize)]
+struct Position {
+    position: Option<f64>,
+    seeking: bool,
+    playing: bool,
+    rate: f64,
+}
+
+pub struct WebPosition {
+    pub generation: u64,
+    pub position: f64,
+    pub playing: bool,
+    pub seeking: bool,
+    pub rate: f64,
+    request: String,
 }
 
 struct SessionRequest {
@@ -70,6 +89,9 @@ struct Page {
     user_agent: String,
     pending: Option<(u64, Spawned<()>)>,
     position: Option<PositionRequest>,
+    web_generation: Option<u64>,
+    reader_sequence: u64,
+    reader_request: Option<String>,
     session_request: Option<SessionRequest>,
     recovery_from: Option<u64>,
     startup_probe: Option<String>,
@@ -157,6 +179,7 @@ pub struct WatchPlayback {
     queue_target: Signal<Option<(String, Instant)>>,
     fit: Signal<PlaybackFit>,
     video: Signal<Option<WatchVideo>>,
+    web_media: Signal<Option<Rc<web::WebMedia>>>,
     status: Signal<Option<Rc<PlaybackStatus>>>,
     remote_status: Signal<Option<(u64, Rc<PlaybackStatus>)>>,
     catalog: Signal<Option<(u64, Rc<Value>)>>,
@@ -190,6 +213,7 @@ impl WatchPlayback {
             fit: signal(PlaybackFit::Contain),
             video: signal(None),
             status: signal(None),
+            web_media: signal(None),
             remote_status: signal(None),
             catalog: signal(None),
             seek_intent: signal(None),
@@ -244,11 +268,34 @@ impl WatchPlayback {
 
     /// Use the persisted settings snapshot from the app root.
     pub fn configure(&self, settings: Map<String, Value>, foreground: bool) {
+        let was_native = self.settings.with_untracked(|previous| {
+            previous
+                .as_ref()
+                .map(|s| s.get("nativePlayback") == Some(&Value::Bool(true)))
+        });
+        let native = settings.get("nativePlayback") == Some(&Value::Bool(true));
         self.settings.set(Some(settings));
         self.foreground.set(foreground);
+        self.configure_web();
         #[cfg(target_os = "android")]
-        if !foreground {
+        if !foreground || !native {
             self.cancel_preload();
+        }
+        if was_native == Some(true) && !native && !self.offline() {
+            if self.video.with_untracked(Option::is_some) || self.page.borrow().displayed {
+                self.close();
+            } else {
+                self.cancel_pending();
+                self.error.set(None);
+            }
+        }
+        if was_native == Some(false)
+            && native
+            && self.video.with_untracked(Option::is_none)
+            && let Some(watch) = &self.page.borrow().watch
+        {
+            // An explicit opt-in supersedes a manual handoff and its retry cooldown.
+            let _ = self.session::<Value>("select", json!({"videoId":watch.video_id}));
         }
         self.maybe_start();
     }
@@ -755,7 +802,9 @@ impl WatchPlayback {
                 }
                 self.sponsor_page();
                 self.maybe_start();
+                self.observe_web(watch);
             }
+            Some("webPlayback") => self.receive_web(watch, message),
             Some("playerLayout") => {
                 if let Some(layout) =
                     PageVideoLayout::receive(&self.core, event, &watch.document, &watch.video_id)
@@ -862,6 +911,9 @@ impl WatchPlayback {
         let Some(settings) = self.settings.get_untracked() else {
             return;
         };
+        if settings.get("nativePlayback") != Some(&Value::Bool(true)) {
+            return;
+        }
         let (id, pending, ready, bridge_ready) = {
             let page = self.page.borrow();
             let Some(watch) = page.watch.as_ref() else {
@@ -931,6 +983,8 @@ impl WatchPlayback {
         let Ok(Some(attempt)) = attempt else {
             return;
         };
+        self.stop_web();
+        self.stop_reader_probe();
         let token = attempt.token;
         let fresh = self.video.with_untracked(Option::is_some)
             || self.error.with_untracked(Option::is_some);
@@ -1008,7 +1062,10 @@ impl WatchPlayback {
                 } else {
                     self.probe_position(watch, attempt.token).await
                 };
-                self.page.borrow_mut().displayed = true;
+                let mut page = self.page.borrow_mut();
+                page.startup_position = position;
+                page.displayed = true;
+                drop(page);
                 watch.native_player(true);
                 position
             },
@@ -1264,29 +1321,114 @@ impl WatchPlayback {
 
     async fn probe_position(&self, watch: &WatchDocument, token: u64) -> Option<f64> {
         let id = format!("native:{}:{token}", self.session_id);
+        self.probe(watch, &id).await?.position
+    }
+
+    async fn probe(&self, watch: &WatchDocument, id: &str) -> Option<Position> {
         let (send, receive) = oneshot::channel();
         self.page.borrow_mut().position = Some(PositionRequest {
-            id: id.clone(),
+            id: id.to_owned(),
             send,
         });
-        watch.request_position(&id);
+        watch.request_position(id);
         let position = tokio::select! {
-            response = receive => response.ok().flatten(),
+            response = receive => response.ok(),
             () = timer(Duration::from_millis(500)) => None,
         };
-        self.page.borrow_mut().position = None;
-        let escaped_id = json!(id);
-        watch.inject(&format!("window.__govue?.cancelPosition({escaped_id});"));
+        let mut page = self.page.borrow_mut();
+        if page
+            .position
+            .as_ref()
+            .is_some_and(|request| request.id == id)
+        {
+            page.position.take();
+        }
+        if page.reader_request.as_deref() != Some(id) {
+            watch.inject(&format!("window.__govue?.cancelPosition({});", json!(id)));
+        }
         position
     }
 
-    fn receive_position(&self, watch: &WatchDocument, message: Value) {
-        #[derive(Deserialize)]
-        struct Position {
-            position: Option<f64>,
-            seeking: bool,
+    fn web_document(&self, video: &str) -> Option<WatchDocument> {
+        if self.video.with_untracked(Option::is_some) || self.preparing.get_untracked() {
+            return None;
         }
+        self.page
+            .borrow()
+            .watch
+            .clone()
+            .filter(|watch| watch.video_id == video)
+    }
 
+    pub fn stop_reader_probe(&self) {
+        let mut page = self.page.borrow_mut();
+        if let Some(id) = page.reader_request.take() {
+            if page
+                .position
+                .as_ref()
+                .is_some_and(|request| request.id == id)
+            {
+                page.position.take();
+            }
+            if let Some(watch) = &page.watch {
+                watch.inject(&format!("window.__govue?.cancelPosition({});", json!(id)));
+            }
+        }
+    }
+
+    /// Only the latest sample may pause the same web video at a line boundary.
+    pub async fn reader_position(&self, video: &str) -> Option<WebPosition> {
+        let watch = self.web_document(video)?;
+        let request = {
+            let mut page = self.page.borrow_mut();
+            if page.position.is_some() {
+                return None;
+            }
+            page.reader_sequence += 1;
+            let id = format!("reader:{}:{}", self.session_id, page.reader_sequence);
+            page.reader_request = Some(id.clone());
+            id
+        };
+        let sample = self.probe(&watch, &request).await?;
+        if self.page.borrow().reader_request.as_ref() != Some(&request) {
+            return None;
+        }
+        Some(WebPosition {
+            request,
+            generation: watch.document.generation,
+            position: sample.position?,
+            playing: sample.playing,
+            seeking: sample.seeking,
+            rate: sample.rate,
+        })
+    }
+
+    pub fn pause_web(&self, video: &str, sample: &WebPosition) {
+        if let Some(watch) = self.web_document(video)
+            && watch.document.generation == sample.generation
+            && self.page.borrow().reader_request.as_ref() == Some(&sample.request)
+        {
+            watch.inject(&format!(
+                "window.__govue?.pause({},{},{});",
+                json!(sample.request),
+                json!(video),
+                json!(sample.position)
+            ));
+        }
+    }
+
+    pub fn seek_web(&self, video: &str, time: f64) {
+        if let Some(watch) = self.web_document(video) {
+            self.stop_reader_probe();
+            watch.inject(&format!(
+                "window.__govue?.seek({},{});",
+                json!(video),
+                json!(time)
+            ));
+        }
+    }
+
+    fn receive_position(&self, watch: &WatchDocument, message: Value) {
         let mut page = self.page.borrow_mut();
         let early = page
             .startup_probe
@@ -1305,8 +1447,8 @@ impl WatchPlayback {
         {
             if early {
                 if !position.seeking && position.position.is_some() {
-                    if let Some(request) = page.position.take() {
-                        let _ = request.send.send(position.position);
+                    if page.reader_request.is_none() && let Some(request) = page.position.take() {
+                        let _ = request.send.send(position);
                     } else if page.pending.is_none() {
                         page.startup_position = position.position;
                         drop(page);
@@ -1314,16 +1456,13 @@ impl WatchPlayback {
                     }
                 }
             } else if let Some(request) = page.position.take() {
-                let _ = request.send.send(position.position);
+                let _ = request.send.send(position);
             }
         }
     }
 
     pub fn close(&self) {
         self.queue_target.set(None);
-        self.cancel_pending();
-        #[cfg(target_os = "android")]
-        self.cancel_preload();
         let offline = self
             .video
             .with_untracked(|video| video.as_ref().is_some_and(|video| video.offline));
@@ -1333,6 +1472,9 @@ impl WatchPlayback {
             .map(|status| status.position)
             .or_else(|| self.page.borrow_mut().startup_position.take())
             .unwrap_or_default();
+        self.cancel_pending();
+        #[cfg(target_os = "android")]
+        self.cancel_preload();
         self.reset_player(true);
         let mut page = self.page.borrow_mut();
         page.displayed = false;
@@ -1368,6 +1510,8 @@ impl WatchPlayback {
     }
 
     fn cancel_pending(&self) {
+        self.stop_web();
+        self.stop_reader_probe();
         let (pending, position, watch) = {
             let mut page = self.page.borrow_mut();
             page.startup_probe = None;

@@ -47,7 +47,8 @@ const scripts = [
   .map((name) => readFileSync(`src/youtube/litube/${name}.js`, 'utf8'))
   .join('\n;\n');
 const extension = readFileSync('src/youtube/litube/extension.js', 'utf8');
+const webPlayback = readFileSync('src/youtube/webPlayback.js', 'utf8');
 const browser = `/* Adapted from LiTube, GPL-3.0. See notices/LiTube-GPL-3.0.txt. */\nif(location.protocol==='https:'&&['www.youtube.com','m.youtube.com','youtube.com','music.youtube.com'].includes(location.hostname)){\n${readFileSync('scripts/browser-adapter.js', 'utf8')}\n${scripts}\n;Lite.module('extensions',()=>{${extension};return true;});\n}\ntrue;`;
 const bootstrap = `if(location.protocol==='https:'&&['www.youtube.com','m.youtube.com','youtube.com','music.youtube.com'].includes(location.hostname)){${readFileSync('src/youtube/litube/remove_shorts_ads.js', 'utf8')}}true;`;
 writeGenerated('src/youtube/generated/nativeShellBootstrap.js', `${bootstrap}\n${MEDIA_BRIDGE}`);
-writeGenerated('src/youtube/generated/nativeShellBrowser.js', `${pageBridge.outputFiles[0].text}\n${MEDIA_BRIDGE}\n${browser}`);
+writeGenerated('src/youtube/generated/nativeShellBrowser.js', `${pageBridge.outputFiles[0].text}\n${MEDIA_BRIDGE}\n${webPlayback}\n${browser}`);

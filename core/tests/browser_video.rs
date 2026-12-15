@@ -13,6 +13,43 @@ fn ok(root: &str, command: Value) -> Value {
 }
 
 #[test]
+fn mini_player_keeps_the_watch_page_until_expanded_or_closed() {
+    let root = format!(
+        "browser-mini-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let open = |url: &str| {
+        ok(
+            &root,
+            json!({"op":"browser_open","url":url,"suspendWatch":true}),
+        )
+    };
+    let back = || ok(&root, json!({"op":"browser_back","suspendWatch":true}));
+    let feed = open("https://m.youtube.com/feed/subscriptions");
+    let video = open("https://m.youtube.com/watch?v=abcdefghijk");
+    let mini = back();
+    assert_eq!(mini["activeId"], feed["activeId"]);
+    assert_eq!(mini["suspendedWatchId"], video["activeId"]);
+
+    let channel = open("https://m.youtube.com/@example");
+    assert_eq!(channel["suspendedWatchId"], video["activeId"]);
+    let expanded = ok(&root, json!({"op":"browser_restore_watch"}));
+    assert_eq!(expanded["activeId"], video["activeId"]);
+    assert!(expanded["suspendedWatchId"].is_null());
+    assert_eq!(back()["activeId"], channel["activeId"]);
+
+    let closed = ok(&root, json!({"op":"browser_drop_watch"}));
+    assert!(closed["suspendedWatchId"].is_null());
+    assert_eq!(closed["activeId"], channel["activeId"]);
+    assert_eq!(back()["activeId"], feed["activeId"]);
+    let reopened = open("https://m.youtube.com/watch?v=abcdefghijk");
+    assert_ne!(reopened["activeId"], video["activeId"]);
+}
+
+#[test]
 fn chat_video_navigation_reuses_the_document_and_opens_missing_videos() {
     let root = format!(
         "browser-video-{}",

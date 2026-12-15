@@ -61,12 +61,16 @@
       const video = player?.querySelector('video') || document.querySelector('video');
       const seconds = video ? video.currentTime : player?.getCurrentTime?.();
       if (video?.seeking || !Number.isFinite(seconds) || Math.abs(seconds - expectedPosition) > 0.5) return;
+      window.__govueWeb?.cancelResume();
       if (player?.pauseVideo) player.pauseVideo();
       else video?.pause();
     },
     seek(id, seconds) {
       if (videoId() !== id || !Number.isFinite(seconds) || seconds < 0) return;
       const player = document.getElementById('movie_player');
+      const owner = player?.getVideoData?.()?.video_id || player?.getPlayerResponse?.()?.videoDetails?.videoId || window.ytInitialPlayerResponse?.videoDetails?.videoId;
+      if ((owner && owner !== id) || player?.classList?.contains('ad-showing') || player?.classList?.contains('ad-interrupting')) return;
+      positionRequest = null;
       // Use the player API so YouTube updates its own timeline and playback
       // state, including when a native transcript tap resumes a paused video.
       if (player?.seekTo && player?.playVideo) {

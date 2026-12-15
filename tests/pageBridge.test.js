@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 
 const YOUTUBE_BRIDGE = readFileSync(new URL('../src/youtube/pageBridge.js', import.meta.url), 'utf8');
 
+const WEB_PLAYBACK = readFileSync(new URL('../src/youtube/webPlayback.js', import.meta.url), 'utf8');
+
 const videoId = 'abcdefghijk';
 const otherVideoId = '0123456789a';
 const track = { vssId: '.en', name: { simpleText: 'English' }, languageCode: 'en', baseUrl: `https://www.youtube.com/api/timedtext?v=${videoId}&signature=keep-me` };
@@ -58,8 +60,119 @@ test('bridge is idempotent, stays off other origins, and seeks only the current 
     assert.equal(env.window.document.querySelector('video').currentTime, 42.5);
     assert.equal(plays, 1);
     other.window.eval(YOUTUBE_BRIDGE);
+    other.window.eval(WEB_PLAYBACK);
     assert.equal(other.window.__govue, undefined);
+    assert.equal(other.window.__govueWeb, undefined);
   } finally { env.close(); other.close(); }
+});
+
+function webPlayer() {
+  const env = setup();
+  const { window } = env;
+  const video = window.document.querySelector('video');
+  const player = window.document.createElement('div');
+  player.id = 'movie_player';
+  window.document.body.append(player);
+  player.append(video);
+  player.getPlayerResponse = () => window.ytInitialPlayerResponse;
+  let paused = false;
+  Object.defineProperties(video, {
+    paused: { get: () => paused },
+    duration: { value: 240 },
+    readyState: { value: 4 },
+  });
+  video.pause = () => { paused = true; video.dispatchEvent(new window.Event('pause')); };
+  video.play = () => {
+    paused = false;
+    video.dispatchEvent(new window.Event('playing'));
+    return Promise.resolve();
+  };
+  window.eval(YOUTUBE_BRIDGE);
+  window.eval(WEB_PLAYBACK);
+  const controls = window.__govueWeb;
+  controls.watch(1, videoId);
+  return { ...env, controls, video };
+}
+
+test('Android controls follow the playing web video and retire on navigation', () => {
+  const { window, controls, video, messages, close } = webPlayer();
+  try {
+    const status = () => messages.filter(message => message.type === 'webPlayback').at(-1);
+    assert.equal(status().playing, true);
+    assert.equal(status().videoId, videoId);
+    assert.equal(status().title, 'Example');
+    controls.control(1, 'pause');
+    assert.equal(status().playing, false);
+    controls.control(1, 'seek', 70);
+    controls.control(1, 'seek', 241);
+    assert.equal(video.currentTime, 70);
+    assert.equal(video.paused, true, 'seeking must preserve a lock-screen pause');
+    controls.watch(2, videoId);
+    controls.control(1, 'play');
+    assert.equal(video.paused, true);
+    controls.control(2, 'play');
+    assert.equal(status().requestId, '2');
+    assert.equal(status().playing, true);
+    assert.equal(status().seconds, 70);
+    window.history.pushState({}, '', '/watch?v=' + otherVideoId);
+    controls.control(2, 'pause');
+    assert.equal(video.paused, false, 'old controls must stop as soon as the URL changes');
+    const last = status();
+    video.pause();
+    assert.equal(status(), last);
+  } finally { close(); }
+});
+
+test('a background interruption gets one recovery attempt, respecting pauses and disabled playback', () => {
+  const { controls, video, window, close } = webPlayer();
+  try {
+    controls.visibility(1, true, true);
+    video.pause();
+    controls.recover(1);
+    assert.equal(video.paused, false);
+    video.pause();
+    controls.recover(1);
+    assert.equal(video.paused, true, 'do not repeatedly restart the video');
+    controls.visibility(1, false, true);
+    controls.visibility(1, true, true);
+    controls.recover(1);
+    assert.equal(video.paused, true, 'do not resume a video paused before leaving the app');
+    for (const action of ['pause', 'disable', 'switch tabs']) {
+      controls.visibility(1, false, true);
+      controls.control(1, 'play');
+      assert.equal(video.paused, false);
+      controls.visibility(1, true, action !== 'disable');
+      if (action === 'pause') controls.control(1, 'pause');
+      if (action === 'switch tabs') {
+        window.dispatchEvent(new window.CustomEvent('tabVisibilityChanged', { detail: { active: false } }));
+        controls.control(1, 'play');
+      }
+      controls.recover(1);
+      assert.equal(video.paused, true, action);
+    }
+  } finally { close(); }
+});
+
+test('PiP shows only the original video and restores the watch page on exit or navigation', () => {
+  const { window, controls, video, close } = webPlayer();
+  try {
+    const page = window.document.querySelector('ytd-watch-flexy');
+    const display = element => window.getComputedStyle(element).display;
+    const before = display(page);
+    video.currentTime = 77;
+    controls.control(1, 'pip');
+    assert.equal(display(page), 'none');
+    assert.notEqual(display(video), 'none');
+    assert.equal(window.document.querySelector('video'), video);
+    controls.control(1, 'inline');
+    assert.equal(display(page), before);
+    assert.equal(video.currentTime, 77);
+    assert.equal(video.paused, false);
+    controls.control(1, 'pip');
+    window.history.pushState({}, '', '/watch?v=' + otherVideoId);
+    window.dispatchEvent(new window.Event('govueDocumentChanged'));
+    assert.equal(display(page), before);
+  } finally { close(); }
 });
 
 test('caption taps seek and resume through the current YouTube player, rejecting stale or invalid targets', () => {
@@ -77,7 +190,12 @@ test('caption taps seek and resume through the current YouTube player, rejecting
     assert.equal(env.window.document.querySelector('video').currentTime, 0);
     for (const seconds of [-1, NaN, Infinity]) env.window.__govue.seek(videoId, seconds);
     env.window.__govue.seek(otherVideoId, 10);
+    player.classList.add('ad-showing');
+    env.window.__govue.seek(videoId, 10);
+    player.classList.remove('ad-showing');
     env.window.history.pushState({}, '', `/watch?v=${otherVideoId}`);
+    player.getVideoData = () => ({ video_id: videoId });
+    env.window.__govue.seek(otherVideoId, 10);
     env.window.__govue.seek(videoId, 10);
     assert.equal(actions.length, 2);
   } finally { env.close(); }

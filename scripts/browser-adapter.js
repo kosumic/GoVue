@@ -58,7 +58,7 @@
   }
   window.Bridge = {
     getPreferences: () => JSON.stringify(preferences),
-    prepare: (url) => post('prepare', { url }),
+    prepare: (url) => { if (nativePlayback) post('prepare', { url }); },
     extension: () => post('settings'),
     download: () => post('library'),
     chat: () => post('chat'),
@@ -167,7 +167,7 @@
       window.dispatchEvent(new CustomEvent('govueDocumentChanged'));
     },
     configure(settings) {
-      nativePlayback = Boolean(settings.adBlock || settings.backgroundPlayback || settings.autoPip);
+      nativePlayback = settings.nativePlayback === true;
       schedulePreparation(true);
       preferences = {
         enable_display_dislikes: settings.showDislikes,

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use govue_shell_runtime::{
     BrowserDocument, BrowserEvent, BrowserOptions, BrowserTab, CaptionPage, Core, CoreError,
-    WatchPlayback,
+    EmbeddedVideoFrame, WatchPlayback,
 };
 #[cfg(target_os = "android")]
 use nsh_core::element::NativeEvent;
@@ -157,7 +157,7 @@ impl Browser {
 
     fn mini_eligible(&self) -> bool {
         !self.watch.remote()
-            && self.watch.video().is_some_and(|video| !video.offline)
+            && self.watch.media_video().is_some_and(|video| !video.offline)
             && self.settings.with(|settings| {
                 settings
                     .as_ref()
@@ -180,20 +180,27 @@ impl Browser {
             .state
             .with_untracked(|state| state.suspended_watch_id.is_some())
         {
-            if !self.watch.offline() {
+            if let Some(owner) = self.watch.web_owner() {
+                self.watch.web_control(owner, "pause", 0.0);
+            } else if self.watch.video().is_some() && !self.watch.offline() {
                 self.watch.close();
             }
             self.post("drop_watch", json!({}));
         }
     }
 
-    pub fn view(&self, fullscreen: Memo<bool>) -> View {
+    pub fn view(
+        &self,
+        fullscreen: Memo<bool>,
+        web_tools: Memo<bool>,
+        mini: Memo<Option<EmbeddedVideoFrame>>,
+    ) -> View {
         let state = self.state;
         let browser = self.clone();
         view().absolute().inset(px(0.0)).child(each(
             move || state.with(|state| state.tabs.clone()),
             |tab| tab.id,
-            move |tab, _| browser.tab(tab.get_untracked(), fullscreen),
+            move |tab, _| browser.tab(tab.get_untracked(), fullscreen, web_tools, mini),
         ))
     }
 
@@ -243,7 +250,13 @@ impl Browser {
         )
     }
 
-    fn tab(&self, tab: Tab, fullscreen: Memo<bool>) -> View {
+    fn tab(
+        &self,
+        tab: Tab,
+        fullscreen: Memo<bool>,
+        web_tools: Memo<bool>,
+        mini: Memo<Option<EmbeddedVideoFrame>>,
+    ) -> View {
         let id = tab.id;
         let native = BrowserTab::new(tab.url, tab.generation);
         self.retained.borrow_mut().insert(id, native.clone());
@@ -271,15 +284,23 @@ impl Browser {
         let chat = self.chat.clone();
         let settings_screen = self.settings_screen;
         let download_screen = self.downloads.destination;
+        // Keep playback in the watch tab. Navigation, captions and page
+        // actions still belong to the selected browsing tab underneath it.
+        let floating = computed({
+            let watch = self.watch.clone();
+            move || state.with(|s| s.suspended_watch_id == Some(id)) && watch.web_owner().is_some()
+        });
+        let frame = computed(move || if floating.get() { mini.get() } else { None });
         let visible = computed(move || {
-            active.get()
-                && !fullscreen.get()
-                && !chat.visible()
-                && settings_screen.with(Option::is_none)
-                && download_screen.with(Option::is_none)
+            floating.get()
+                || active.get()
+                    && !fullscreen.get()
+                    && !chat.visible()
+                    && settings_screen.with(Option::is_none)
+                    && download_screen.with(Option::is_none)
         });
         let bottom_inset = computed(move || {
-            if fullscreen.get() {
+            if floating.get() || fullscreen.get() || web_tools.get() {
                 0.0
             } else {
                 safe_area().bottom.0
@@ -313,6 +334,7 @@ impl Browser {
                 &self.captions,
                 move || BrowserOptions {
                     active: visible.get(),
+                    mini: floating.get(),
                     bottom_inset: f64::from(bottom_inset.get()),
                     settings: settings.get().unwrap_or_default(),
                 },
@@ -340,6 +362,8 @@ impl Browser {
             )
             .absolute()
             .inset(px(0.0))
+            .rounded(move || px(if frame.get().is_some() { 16.0 } else { 0.0 }))
+            .overflow_hidden()
             // Let YouTube paint behind the gesture handle and apply the inset to its controls.
             .bottom(move || px(-bottom_inset.get()));
         let palette = Palette {
@@ -347,7 +371,19 @@ impl Browser {
         };
         view()
             .absolute()
-            .inset(px(0.0))
+            .left(move || px(frame.get().map_or(0.0, |f| f.left)))
+            .top(move || px(frame.get().map_or(0.0, |f| f.top)))
+            .w(move || {
+                frame
+                    .get()
+                    .map_or(Length::from(percentage(1.0)), |f| px(f.width).into())
+            })
+            .h(move || {
+                frame
+                    .get()
+                    .map_or(Length::from(percentage(1.0)), |f| px(f.height).into())
+            })
+            .z_index(move || i32::from(floating.get()))
             .pointer_events(PointerEvents::BoxNone)
             .child(renderer)
             .child(when(
@@ -461,8 +497,7 @@ impl Browser {
                 if let Some(url) = payload["url"].as_str()
                     && self.settings.with_untracked(|settings| {
                         settings.as_ref().is_some_and(|settings| {
-                            ["adBlock", "backgroundPlayback", "autoPip"].iter()
-                                .any(|key| settings.get(*key) == Some(&Value::Bool(true)))
+                            settings.get("nativePlayback") == Some(&Value::Bool(true))
                         })
                     })
                 {
