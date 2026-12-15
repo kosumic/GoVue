@@ -264,6 +264,12 @@ public final class BrowserTab implements NshComponent {
             } : new Client());
             web.setWebChromeClient(new WebChromeClient() {
                 @Override
+                public Bitmap getDefaultVideoPoster() {
+                    // Leave YouTube's loading UI visible without WebView's oversized play icon.
+                    return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                }
+
+                @Override
                 public void onProgressChanged(WebView view, int progress) {
                     if (view != web) return;
                     if (active) {
