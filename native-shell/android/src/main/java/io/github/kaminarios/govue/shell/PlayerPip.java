@@ -16,7 +16,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Rational;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
 
 import com.longbridge.nsh.NshComponent;
 import com.longbridge.nsh.NshComponentContext;
@@ -42,6 +45,14 @@ public final class PlayerPip {
 
     public void onUserLeaveHint() {
         if (Build.VERSION.SDK_INT < 31 && attached != null && attached.autoEnter) attached.enter();
+    }
+
+    public void onTouchEvent(MotionEvent event) {
+        if (Build.VERSION.SDK_INT >= 31 && attached != null) attached.observeTaskSwitch(event);
+    }
+
+    public void onPause() {
+        if (attached != null) attached.cancelTaskSwitch();
     }
 
     public void onModeChanged(boolean inPip) {
@@ -72,6 +83,9 @@ public final class PlayerPip {
         private boolean handoff;
         private long deadline;
         private Rect frame;
+        private boolean bottomGesture;
+        private float startX, startY;
+        private Runnable pendingSwitch;
 
         @SuppressWarnings("deprecation")
         Receiver(NshComponentContext context, Activity activity) {
@@ -169,6 +183,49 @@ public final class PlayerPip {
             int y = origin[1] + Math.round(top.floatValue() * density);
             int w = Math.round(width.floatValue() * density), h = Math.round(height.floatValue() * density);
             return w > 0 && h > 0 ? new Rect(x, y, x + w, y + h) : null;
+        }
+
+        // The launcher cancels the app's touch stream when it takes over a
+        // bottom-edge swipe. Observe it without consuming any navigation input.
+        @androidx.annotation.RequiresApi(31)
+        private void observeTaskSwitch(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    cancelTaskSwitch();
+                    if (!autoEnter || handoff || activity.isInPictureInPictureMode()) return;
+                    View decor = activity.getWindow().getDecorView();
+                    WindowInsets insets = decor.getRootWindowInsets();
+                    if (insets == null) return;
+                    int bottom = insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom;
+                    startX = event.getX();
+                    startY = event.getY();
+                    bottomGesture = bottom > 0 && startY >= decor.getHeight() - bottom;
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_DOWN -> cancelTaskSwitch();
+                case MotionEvent.ACTION_CANCEL -> {
+                    if (!bottomGesture) return;
+                    bottomGesture = false;
+                    float dx = Math.abs(event.getX() - startX);
+                    float up = startY - event.getY();
+                    if (Math.max(dx, up) < ViewConfiguration.get(activity).getScaledTouchSlop()) return;
+                    // Let the launcher select the destination. Once Android
+                    // pauses this Activity it can already be too late for PiP.
+                    long owner = generation;
+                    pendingSwitch = () -> {
+                        pendingSwitch = null;
+                        if (autoEnter && generation == owner && !activity.hasWindowFocus()) enter();
+                    };
+                    // Give a swipe up time to settle into Recents. A regular
+                    // Home transition will have paused the Activity by then.
+                    main.postDelayed(pendingSwitch, up > dx ? 700 : 330);
+                }
+            }
+        }
+
+        private void cancelTaskSwitch() {
+            bottomGesture = false;
+            if (pendingSwitch != null) main.removeCallbacks(pendingSwitch);
+            pendingSwitch = null;
         }
 
         private PictureInPictureParams parameters() {

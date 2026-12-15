@@ -44,7 +44,18 @@
   function report(event) {
     const media = current();
     if (!media || (event && event.target !== media.video)) return;
-    const { video, details } = media;
+    const { video, player, details } = media;
+    // The mobile player can start muted. Only change it on the first real
+    // playback of this watch session, leaving later user volume choices alone.
+    if (!session.started && active && !session.hidden && !video.paused && !video.ended &&
+        video.readyState >= 2 && !player.classList.contains('ad-showing') &&
+        !player.classList.contains('ad-interrupting')) {
+      session.started = true;
+      try {
+        if (video.muted || player.isMuted?.()) player.unMute?.();
+      } catch {}
+      if (video.muted) video.muted = false;
+    }
     if (session.pip) pip(video);
     if (event?.type === 'timeupdate' && performance.now() - session.sent < 2000) return;
     session.sent = performance.now();

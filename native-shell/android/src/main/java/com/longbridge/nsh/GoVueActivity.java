@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.window.OnBackInvokedCallback;
@@ -170,6 +171,18 @@ public final class GoVueActivity extends Activity {
         notifications.drain();
         pip.onResume();
         qrScanner.resume();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        pip.onTouchEvent(event);
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        pip.onPause();
+        super.onPause();
     }
 
     @Override

@@ -66,7 +66,7 @@ test('bridge is idempotent, stays off other origins, and seeks only the current 
   } finally { env.close(); other.close(); }
 });
 
-function webPlayer() {
+function webPlayer({ muted = false, paused = false } = {}) {
   const env = setup();
   const { window } = env;
   const video = window.document.querySelector('video');
@@ -75,7 +75,7 @@ function webPlayer() {
   window.document.body.append(player);
   player.append(video);
   player.getPlayerResponse = () => window.ytInitialPlayerResponse;
-  let paused = false;
+  video.muted = muted;
   Object.defineProperties(video, {
     paused: { get: () => paused },
     duration: { value: 240 },
@@ -93,6 +93,43 @@ function webPlayer() {
   controls.watch(1, videoId);
   return { ...env, controls, video };
 }
+
+test('web playback starts with sound and keeps a manual mute across play and layout changes', () => {
+  const { controls, video, close } = webPlayer({ muted: true });
+  try {
+    assert.equal(video.muted, false);
+    video.muted = true;
+    controls.watch(1, videoId);
+    controls.control(1, 'pause');
+    controls.control(1, 'play');
+    controls.control(1, 'pip');
+    controls.control(1, 'inline');
+    assert.equal(video.muted, true);
+  } finally { close(); }
+});
+
+test('startup audio waits for the selected content and leaves ads and paused media alone', () => {
+  const { window, controls, video, close } = webPlayer({ muted: true, paused: true });
+  try {
+    const player = window.document.getElementById('movie_player');
+    let playerMuted = true;
+    player.isMuted = () => playerMuted;
+    player.unMute = () => { playerMuted = false; };
+    assert.equal(video.muted, true);
+    player.classList.add('ad-showing');
+    controls.control(1, 'play');
+    assert.equal(video.muted, true);
+    assert.equal(playerMuted, true);
+    player.classList.remove('ad-showing');
+    player.getVideoData = () => ({ video_id: otherVideoId });
+    video.dispatchEvent(new window.Event('playing'));
+    assert.equal(video.muted, true);
+    player.getVideoData = () => ({ video_id: videoId });
+    video.dispatchEvent(new window.Event('playing'));
+    assert.equal(playerMuted, false);
+    assert.equal(video.muted, false);
+  } finally { close(); }
+});
 
 test('Android controls follow the playing web video and retire on navigation', () => {
   const { window, controls, video, messages, close } = webPlayer();
