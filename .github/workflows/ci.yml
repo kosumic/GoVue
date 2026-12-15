@@ -45,7 +45,7 @@ jobs:
         run: cargo test --locked -p govue-core
 
       - name: Audit Rust dependencies
-        uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432 # main
+        uses: rustsec/audit-check@e60d118ced3b46aa382eec6fa3ec11d436c7e1b1 # main
         with:
           token: ${{ github.token }}
 
@@ -91,13 +91,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: javascript-typescript
           build-mode: none
 
       - name: Analyze JavaScript and TypeScript
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: /language:javascript-typescript
 
@@ -149,7 +149,7 @@ jobs:
           cache-dependency-path: native-shell/package-lock.json
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           gradle-version: 9.4.1
           dependency-graph: ${{ github.ref == 'refs/heads/master' && 'generate-and-upload' || 'disabled' }}
@@ -159,7 +159,7 @@ jobs:
           artifact-retention-days: 1
 
       - name: Initialize Java and Kotlin CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: java-kotlin
           build-mode: manual
@@ -185,7 +185,7 @@ jobs:
           jq -e '.manifests | to_entries | any(.value.resolved | length > 0)' "$DEPENDENCY_GRAPH_FILE"
 
       - name: Analyze Java and Kotlin
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: /language:java-kotlin
 
@@ -210,7 +210,7 @@ jobs:
     steps:
       # Submit the build artifact without checking out or executing app code.
       - name: Submit generated Gradle dependency graph
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
         with:
           dependency-graph: download-and-submit
           dependency-graph-continue-on-failure: false
