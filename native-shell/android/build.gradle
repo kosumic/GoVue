@@ -1,5 +1,5 @@
 plugins {
-    id "com.android.application" version "9.2.1"
+    id "com.android.application" version "9.5.3"
 }
 
 def source = providers.environmentVariable("GOVUE_NSH_ANDROID_JAVA")
@@ -88,10 +88,10 @@ dependencies {
         implementation("androidx.arch.core:core-runtime:2.2.0") {
             because "Align ML Kit's transitive Lifecycle runtime with AndroidX core-common"
         }
-        implementation("androidx.appcompat:appcompat:1.7.1") {
+        implementation("androidx.appcompat:appcompat:1.8.0") {
             because "Keep the CameraX preview and AppCompat resources on the same release"
         }
-        implementation("androidx.core:core-ktx:1.13.1") {
+        implementation("androidx.core:core-ktx:1.20.0") {
             because "Keep AndroidX Core and Core KTX at the same patch level"
         }
         implementation("androidx.lifecycle:lifecycle-livedata:2.6.2") {
